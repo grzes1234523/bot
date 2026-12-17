@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {Collection,ChannelType,PermissionFlagsBits as P} from 'discord.js';
+import {Collection,ChannelType,OverwriteType,PermissionFlagsBits as P,PermissionOverwrites} from 'discord.js';
 import {createServerBuilderSystem,serverBuilderCommands} from '../src/server-builder.js';
 import {serverLayout} from '../src/server-layout.js';
 import {presetChoices,serverPresets} from '../src/server-presets.js';
@@ -15,6 +15,11 @@ function fixture(){
 }
 test('rozbudowa tworzy brakujący układ i role, a drugie wywołanie nie duplikuje elementów',async()=>{
  const f=fixture();await f.system.command(f.i);assert.equal(f.channels.size,51);assert.equal(f.roles.size,9);assert.equal(f.deleted.length,0);
+ const logs=f.created.find(channel=>channel.name==='📜 LOGI');
+ assert.equal(logs.permissionOverwrites[0].type,OverwriteType.Role);
+ assert.equal(logs.permissionOverwrites[1].type,OverwriteType.Member);
+ const blind={roles:{resolve:()=>null},client:{users:{resolve:()=>null}}};
+ for(const overwrite of logs.permissionOverwrites)assert.equal(PermissionOverwrites.resolve(overwrite,blind).id,overwrite.id);
  assert.ok([...f.roles.values()].every(r=>r.permissions.length===0));
  await f.system.command(f.i);assert.equal(f.channels.size,51);assert.equal(f.roles.size,9);assert.match(f.replies.at(-1).content,/0 kategorii, 0 kanałów, 0 ról/);
 });

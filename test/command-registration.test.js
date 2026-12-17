@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SlashCommandBuilder } from 'discord.js';
-import { registerGuildCommands } from '../src/command-registration.js';
+import fs from 'node:fs';
+import { ApplicationCommandManager, SlashCommandBuilder } from 'discord.js';
+import { registerGlobalCommands, registerGuildCommands } from '../src/command-registration.js';
 
 const commands = ['pierwsza', 'auto-mod-fraza', 'ostatnia'].map(name => new SlashCommandBuilder().setName(name).setDescription('Opis').setDMPermission(false));
 
@@ -131,6 +132,112 @@ test('utrata serwera w trakcie set nie loguje sukcesu i nie ponawia żądania', 
   assert.equal(f.setCalls.length, 1);
   assert.equal(f.logs.length, 0);
   assert.equal(f.errors.length, 0);
+});
+
+test('start bota rejestruje komendy globalne z zachowaniem wejścia i nie przerywa pozostałych serwerów', () => {
+  const source = fs.readFileSync(new URL('../src/bot.js', import.meta.url), 'utf8');
+  assert.match(source, /registerGlobalCommands\(\{ applicationCommands: ready\.application\.commands/);
+  assert.match(source, /Konfiguracja serwera \$\{joined\?\.name/);
+  const panel = fs.readFileSync(new URL('../src/panel.js', import.meta.url), 'utf8');
+  assert.match(panel, /sanitizeDiagnostic\(error\)/);
+});
+
+test('rejestracja serwerowa nie odczytuje komend globalnych', async () => {
+  const f = fixture();
+  f.guild.commands.fetch = async () => { throw new Error('nie powinno być odczytu'); };
+  const result = await registerGuildCommands(f.args);
+  assert.equal(result.ok, true);
+  assert.equal(f.setCalls.length, 1);
+  assert.equal(f.setCalls[0].some(command => command.type === 4), false);
+});
+
+test('globalna rejestracja zachowuje istniejącą komendę wejścia typu 4', async () => {
+  const setCalls = [];
+  const fetches = [];
+  const entry = {
+    id: 'entry-command',
+    name: 'launch',
+    type: 4,
+    description: 'Start aktywności',
+    handler: 2,
+    nameLocalizations: { pl: 'start' },
+    descriptionLocalizations: { pl: 'Uruchom' },
+  };
+  const manager = {
+    fetch: async options => { fetches.push(options); return new Map([[entry.id, entry]]); },
+    set: async data => { setCalls.push(data); return { size: data.length }; },
+  };
+  const result = await registerGlobalCommands({
+    applicationCommands: manager,
+    commands,
+    reportFailure: () => { throw new Error('nie powinno być błędu'); },
+    log: () => {},
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.updated, 4);
+  assert.deepEqual(fetches, [{ withLocalizations: true }]);
+  const preserved = setCalls[0].find(command => command.type === 4);
+  assert.equal(preserved.name, 'launch');
+  assert.equal(preserved.description, 'Start aktywności');
+  assert.equal(preserved.handler, 2);
+  assert.deepEqual(preserved.name_localizations, { pl: 'start' });
+  assert.deepEqual(preserved.description_localizations, { pl: 'Uruchom' });
+  assert.equal(setCalls[0].filter(command => command.name === 'launch').length, 1);
+  assert.deepEqual(setCalls[0].filter(command => command.type !== 4).map(command => command.name), ['pierwsza', 'auto-mod-fraza', 'ostatnia']);
+  const sent = ApplicationCommandManager.transformCommand(preserved);
+  assert.equal(sent.type, 4);
+  assert.equal(sent.handler, 2);
+  assert.equal(sent.name, 'launch');
+  assert.equal(sent.description, 'Start aktywności');
+});
+
+test('własna komenda typu 4 nie jest dublowana komendą z aplikacji', async () => {
+  const setCalls = [];
+  const own = { name: 'launch', type: 4, description: 'własny', handler: 1 };
+  const manager = {
+    fetch: async () => new Map([['entry', { name: 'launch', type: 4, description: 'z Discorda', handler: 2 }]]),
+    set: async data => { setCalls.push(data); return { size: data.length }; },
+  };
+  const result = await registerGlobalCommands({ applicationCommands: manager, commands: [...commands, own], log: () => {}, reportFailure: () => {} });
+  assert.equal(result.ok, true);
+  const entries = setCalls[0].filter(command => command.name === 'launch');
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].description, 'własny');
+  assert.equal(entries[0].handler, 1);
+});
+
+test('błąd 50240 ponawia zapis razem z komendą wejścia', async () => {
+  const setCalls = [];
+  let fetches = 0;
+  const entry = { name: 'launch', type: 4, description: '', handler: 1 };
+  const manager = {
+    fetch: async () => {
+      fetches += 1;
+      return fetches === 1 ? new Map() : new Map([['entry', entry]]);
+    },
+    set: async data => {
+      setCalls.push(data);
+      if (!data.some(command => command.type === 4)) {
+        const error = new Error("You cannot remove this app's Entry Point command in a bulk update operation.");
+        error.code = 50240;
+        error.rawError = { code: 50240, message: error.message };
+        throw error;
+      }
+      return { size: data.length };
+    },
+  };
+  const errors = [];
+  const result = await registerGlobalCommands({
+    applicationCommands: manager,
+    commands,
+    log: () => {},
+    reportFailure: (context, error) => errors.push({ context, error }),
+  });
+  assert.equal(result.ok, true);
+  assert.equal(fetches, 2);
+  assert.equal(setCalls.length, 2);
+  assert.equal(setCalls[1].some(command => command.type === 4 && command.name === 'launch'), true);
+  assert.equal(errors.length, 0);
 });
 
 test('brak commands.set zgłasza jeden czytelny błąd zamiast wyjątku', async () => {

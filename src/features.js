@@ -9,6 +9,7 @@ import {
   EmbedBuilder,
   Events,
   MessageFlags,
+  OverwriteType,
   PermissionFlagsBits,
   SlashCommandBuilder,
 } from 'discord.js';
@@ -17,6 +18,7 @@ import { logSettings } from './log-settings.js';
 import { clearMessages, clearMessagesCommand } from './clear-messages.js';
 import { collectServerStatistics, ensureStatisticsMembers } from './server-statistics.js';
 import { botInvite } from './guild-store.js';
+import { everyoneRoleId, memberOverwrite, roleOverwrite } from './permission-overwrites.js';
 const command = name => new SlashCommandBuilder().setName(name);
 const adminCommand = name => command(name).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).setDMPermission(false);
 const moderationCommand = (name, permission) => command(name).setDefaultMemberPermissions(permission).setDMPermission(false);
@@ -565,7 +567,7 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
       if (!await ensureManager(interaction)) return true;
       const channels = await interaction.guild.channels.fetch();
       const restricted = channels.filter(channel => channel && [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type) && (
-        channel.rateLimitPerUser > 0 || channel.permissionOverwrites.resolve(interaction.guild.roles.everyone.id)?.deny.has(PermissionFlagsBits.SendMessages)
+        channel.rateLimitPerUser > 0 || channel.permissionOverwrites.resolve(everyoneRoleId(interaction.guild))?.deny.has(PermissionFlagsBits.SendMessages)
       ));
       return reply(interaction, restricted.size
         ? `🔒 **Moderowane kanały (${restricted.size}):**\n${restricted.map(channel => `• <#${channel.id}> — ${channel.rateLimitPerUser ? `slowmode ${channel.rateLimitPerUser}s` : 'zablokowane pisanie'}`).slice(0, 30).join('\n')}`
@@ -643,11 +645,11 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
       const supportRole = panelSettings.supportRoleId ? await interaction.guild.roles.fetch(panelSettings.supportRoleId).catch(() => null) : null;
       const botId = client.user.id;
       const overwrites = [
-        { id: interaction.guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
-        { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] },
-        { id: botId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels] },
+        roleOverwrite(everyoneRoleId(interaction.guild), { deny: [PermissionFlagsBits.ViewChannel] }),
+        memberOverwrite(interaction.user.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] }),
+        memberOverwrite(botId, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels] }),
       ];
-      if (supportRole) overwrites.push({ id: supportRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] });
+      if (supportRole) overwrites.push(roleOverwrite(supportRole.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] }));
       const channel = await interaction.guild.channels.create({
         name: `ticket-${interaction.user.username.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 18) || 'user'}-${interaction.user.id.slice(-4)}`,
         type: ChannelType.GuildText,
@@ -666,7 +668,7 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
       const ownerId = channel?.topic?.startsWith(TICKET_OWNER) ? channel.topic.slice(TICKET_OWNER.length) : null;
       if (!ownerId) return reply(interaction, 'Nie rozpoznaję kanału jako ticketu.');
       if (interaction.user.id !== ownerId && !manager(interaction)) return reply(interaction, 'Tylko autor ticketu lub administracja może go zamknąć.');
-      await channel.permissionOverwrites.edit(ownerId, { SendMessages: false }, { reason: `Ticket zamknął ${interaction.user.tag}` });
+      await channel.permissionOverwrites.edit(ownerId, { SendMessages: false }, { type: OverwriteType.Member, reason: `Ticket zamknął ${interaction.user.tag}` });
       if (!channel.name.startsWith('zamkniety-')) await channel.setName(`zamkniety-${channel.name}`.slice(0, 100));
       await log(interaction.guild, '🔒 Zamknięty ticket', `Kanał: <#${channel.id}>\nAutor: <@${ownerId}>\nZamknął: <@${interaction.user.id}>`);
       return reply(interaction, '🔒 Ticket zamknięty. Historia kanału została zachowana.');

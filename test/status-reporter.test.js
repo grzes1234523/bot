@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ChannelType, Collection, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
+import { ChannelType, Collection, OverwriteType, PermissionFlagsBits, PermissionOverwrites, PermissionsBitField } from 'discord.js';
 import { BotStatusReporter, sanitizeDiagnostic } from '../src/status-reporter.js';
 
 const GUILD_ID = '12345678901234567';
@@ -71,6 +71,21 @@ test('tworzy prywatny kanał i wysyła BOT ONLINE bez pingów', async t => {
   assert.equal(f.sent[0].embeds[0].toJSON().title, '🟢 BOT ONLINE');
   assert.match(f.sent[0].embeds[0].toJSON().description, /StrefaBot#1234/);
   assert.deepEqual(f.sent[0].allowedMentions, { parse: [] });
+});
+
+test('brak roli staff na serwerze nie blokuje prywatnego kanału statusu', async t => {
+  const f = fixture(t);
+  const roles = new Collection([[GUILD_ID, { id: GUILD_ID }]]);
+  f.guild.roles.cache = roles;
+  f.guild.roles.fetch = async () => roles;
+  assert.equal(await f.reporter.online(), true);
+  assert.deepEqual(f.created[0].permissionOverwrites.map(item => item.id), [GUILD_ID, BOT_ID]);
+  assert.equal(f.created[0].permissionOverwrites[0].type, OverwriteType.Role);
+  assert.equal(f.created[0].permissionOverwrites[1].type, OverwriteType.Member);
+  const blind = { roles: { resolve: () => null }, client: { users: { resolve: () => null } } };
+  for (const overwrite of f.created[0].permissionOverwrites) {
+    assert.equal(PermissionOverwrites.resolve(overwrite, blind).id, overwrite.id);
+  }
 });
 
 test('używa ponownie prywatnego kanału po restarcie zamiast tworzyć kolejny', async t => {

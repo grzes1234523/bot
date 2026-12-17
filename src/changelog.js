@@ -1,5 +1,6 @@
 import { ChannelType, EmbedBuilder, SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { loadReleases } from './changelog-releases.js';
+import { everyoneRoleId, loadGuildRoles, memberOverwrite, roleIsOnGuild, roleOverwrite } from './permission-overwrites.js';
 
 export const CHANGELOG_CHANNEL_NAME = 'informacja-bot';
 export const DEFAULT_CHANGELOG_CHANNEL_ID = '1570530877379977296';
@@ -17,33 +18,46 @@ function changelogOptions(logOrOptions) {
   return { log: console.error, ...(logOrOptions ?? {}) };
 }
 
-function adminOverwrites(guild, me, staffRoleId) {
-  const overwrites = [
-    { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] },
-  ];
-  const roles = [...(guild.roles?.cache?.values?.() ?? [])];
-  const seen = new Set([guild.roles.everyone.id]);
-  for (const role of roles) {
-    if (!role?.id || seen.has(role.id)) continue;
+function adminOverwrites(guild, me, staffRoleId, roles) {
+  const everyoneId = everyoneRoleId(guild);
+  const overwrites = [];
+  const seen = new Set();
+  if (everyoneId) {
+    seen.add(String(everyoneId));
+    overwrites.push(roleOverwrite(everyoneId, { deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] }));
+  }
+  for (const role of roles?.values?.() ?? []) {
+    if (!role?.id || seen.has(String(role.id))) continue;
     if (!role.permissions?.has?.(PermissionFlagsBits.Administrator)) continue;
-    seen.add(role.id);
-    overwrites.push({ id: role.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] });
+    seen.add(String(role.id));
+    overwrites.push(roleOverwrite(role.id, {
+      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
+      deny: [PermissionFlagsBits.SendMessages],
+    }));
   }
-  if (staffRoleId && !seen.has(staffRoleId)) {
-    overwrites.push({ id: staffRoleId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] });
+  if (staffRoleId && !seen.has(String(staffRoleId)) && roleIsOnGuild(guild, staffRoleId, roles)) {
+    seen.add(String(staffRoleId));
+    overwrites.push(roleOverwrite(staffRoleId, {
+      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
+      deny: [PermissionFlagsBits.SendMessages],
+    }));
   }
-  overwrites.push({ id: me.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.ReadMessageHistory] });
+  if (me?.id && !seen.has(String(me.id))) {
+    overwrites.push(memberOverwrite(me.id, {
+      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.ReadMessageHistory],
+    }));
+  }
   return overwrites;
 }
 
-async function restrictToAdmins(channel, guild, me, staffRoleId, log, label) {
+async function restrictToAdmins(channel, guild, me, staffRoleId, roles, log, label) {
   if (!me.permissions?.has?.(PermissionFlagsBits.ManageChannels)) {
     log(`Brak uprawnienia Zarządzanie kanałami na ${label}. Uprawnienia kanału informacji nie zostały zmienione.`);
     return;
   }
   if (!channel.permissionOverwrites?.set) return;
   try {
-    await channel.permissionOverwrites.set(adminOverwrites(guild, me, staffRoleId), 'Kanał informacji bota widoczny tylko dla administracji');
+    await channel.permissionOverwrites.set(adminOverwrites(guild, me, staffRoleId, roles), 'Kanał informacji bota widoczny tylko dla administracji');
   } catch (error) {
     log(`Nie zmieniono uprawnień kanału informacji na ${label}: ${error.message}`);
   }
@@ -75,11 +89,12 @@ export async function ensureChangelogChannel(guild, logOrOptions = console.error
     log(`Kanał informacji bota: bot nie widzi siebie na ${label}.`);
     return null;
   }
+  const { roles } = await loadGuildRoles(guild);
   const configuredId = resolveChangelogChannelId(guild?.id, options);
   if (configuredId) {
     const channel = await guild.channels?.fetch?.(configuredId).catch(() => null);
     if (channel?.type === ChannelType.GuildText && (!channel.guildId || channel.guildId === guild.id)) {
-      await restrictToAdmins(channel, guild, me, options.staffRoleId, log, label);
+      await restrictToAdmins(channel, guild, me, options.staffRoleId, roles, log, label);
       if (!canPost(channel, me)) {
         log(`Kanał ${configuredId} na ${label} istnieje, ale bot nie może wysyłać wiadomości.`);
         return null;
@@ -92,7 +107,7 @@ export async function ensureChangelogChannel(guild, logOrOptions = console.error
   if (!channels?.values && guild.channels?.fetch) channels = await guild.channels.fetch().catch(() => null);
   const existing = [...(channels?.values?.() ?? [])].find(channel => channel?.type === ChannelType.GuildText && String(channel.name || '').toLowerCase() === CHANGELOG_CHANNEL_NAME);
   if (existing) {
-    await restrictToAdmins(existing, guild, me, options.staffRoleId, log, label);
+    await restrictToAdmins(existing, guild, me, options.staffRoleId, roles, log, label);
     if (!canPost(existing, me)) {
       log(`Kanał informacja-bot na ${label} istnieje, ale bot nie może wysyłać wiadomości.`);
       return null;
@@ -108,7 +123,7 @@ export async function ensureChangelogChannel(guild, logOrOptions = console.error
       name: CHANGELOG_CHANNEL_NAME,
       type: ChannelType.GuildText,
       topic: 'Informacje o zmianach, dodatkach i usunięciach w bocie oraz na stronie. Widoczne dla administracji.',
-      permissionOverwrites: adminOverwrites(guild, me, options.staffRoleId),
+      permissionOverwrites: adminOverwrites(guild, me, options.staffRoleId, roles),
       reason: 'Kanał informacji o zmianach bota',
     });
   } catch (error) {

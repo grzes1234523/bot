@@ -1,8 +1,9 @@
 import {
   ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChannelType,
-  EmbedBuilder, MessageFlags, ModalBuilder, PermissionFlagsBits, SlashCommandBuilder, StringSelectMenuBuilder,
+  EmbedBuilder, MessageFlags, ModalBuilder, OverwriteType, PermissionFlagsBits, SlashCommandBuilder, StringSelectMenuBuilder,
   TextInputBuilder, TextInputStyle,
 } from 'discord.js';
+import { everyoneRoleId, memberOverwrite, roleOverwrite } from './permission-overwrites.js';
 
 const TICKET_BUTTON = 'strefa:ticket-pro:';
 const purple = 0x8b5cf6;
@@ -614,7 +615,7 @@ export function createProSystem({ client, featureStore, cfg }) {
         if (!manager(interaction)) return respond(interaction, 'Wymagane jest uprawnienie Zarządzanie serwerem.');
         const user = interaction.options.getUser('uzytkownik', true);
         if (user.bot || user.id === ticket.ownerId) return respond(interaction, 'Wybierz użytkownika serwera, który nie jest autorem ticketu ani botem.');
-        await interaction.channel.permissionOverwrites.edit(user.id, sub === 'dodaj' ? { ViewChannel: true, SendMessages: ticket.status === 'open', ReadMessageHistory: true, AttachFiles: true } : { ViewChannel: false }, { reason: `Ticket ${ticket.id}: ${sub} przez ${interaction.user.tag}` });
+        await interaction.channel.permissionOverwrites.edit(user.id, sub === 'dodaj' ? { ViewChannel: true, SendMessages: ticket.status === 'open', ReadMessageHistory: true, AttachFiles: true } : { ViewChannel: false }, { type: OverwriteType.Member, reason: `Ticket ${ticket.id}: ${sub} przez ${interaction.user.tag}` });
         await writeLog(interaction.guild, sub === 'dodaj' ? '➕ Dodano uczestnika ticketu' : '➖ Usunięto uczestnika ticketu', `Ticket: ${ticket.id} · użytkownik <@${user.id}> · wykonał <@${interaction.user.id}>`);
         return respond(interaction, sub === 'dodaj' ? `Dodano <@${user.id}> do ticketu.` : `Usunięto <@${user.id}> z ticketu.`);
       }
@@ -850,7 +851,7 @@ export function createProSystem({ client, featureStore, cfg }) {
     if (!canHandleTicket(interaction, ticket)) return respond(interaction, 'Tylko obsługa ticketów może go otworzyć ponownie.');
     if (ticket.status !== 'closed') return respond(interaction, 'Ticket nie jest zamknięty.');
     const channel = interaction.channel;
-    await channel.permissionOverwrites.edit(ticket.ownerId, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true }, { reason: `Ponowne otwarcie ticketu przez ${interaction.user.tag}` });
+    await channel.permissionOverwrites.edit(ticket.ownerId, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true }, { type: OverwriteType.Member, reason: `Ponowne otwarcie ticketu przez ${interaction.user.tag}` });
     if (channel.name.startsWith('zamkniety-')) await channel.setName(channel.name.slice('zamkniety-'.length));
     const updated = { ...ticket, status: 'open', reopenedAt: new Date().toISOString(), reopenedBy: interaction.user.id };
     await featureStore.update(state => { state.tickets.items = state.tickets.items.map(item => item.id === ticket.id ? updated : item); });
@@ -1106,11 +1107,11 @@ export function createProSystem({ client, featureStore, cfg }) {
         const number = snapshot.tickets.nextId ?? 1;
         const ticketId = String(number).padStart(6, '0');
         const overwrites = [
-          { id: interaction.guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
-          { id: interaction.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] },
-          { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.AttachFiles] },
+          roleOverwrite(everyoneRoleId(interaction.guild), { deny: [PermissionFlagsBits.ViewChannel] }),
+          memberOverwrite(interaction.user.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] }),
+          memberOverwrite(client.user.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.AttachFiles] }),
         ];
-        if (role) overwrites.push({ id: role.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] });
+        if (role) overwrites.push(roleOverwrite(role.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] }));
         const channel = await interaction.guild.channels.create({ name: `ticket-${ticketId}`, type: ChannelType.GuildText, parent: category?.categoryId || panel.categoryId || snapshot.tickets.guildSettings?.[interaction.guildId]?.categoryId || undefined, permissionOverwrites: overwrites, reason: `Ticket ${ticketId} od ${interaction.user.tag}` });
         const now = new Date().toISOString();
         const ticket = { id: ticketId, guildId: interaction.guildId, channelId: channel.id, ownerId: interaction.user.id, ownerName: interaction.user.tag, subject, details, expectation, formAnswers: answers, categoryId: category?.id ?? null, categoryName: category?.name ?? null, status: 'open', supportRoleId: role?.id ?? null, panelMessageId: panelId, createdAt: now, lastActivityAt: now, events: [{ type: 'created', by: interaction.user.id, at: now }] };

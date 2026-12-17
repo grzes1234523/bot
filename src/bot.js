@@ -3,7 +3,7 @@ import {
   Client, Events, GatewayIntentBits, MessageFlags,
 } from 'discord.js';
 import { readConfig } from './config.js';
-import { registerGuildCommands } from './command-registration.js';
+import { registerGlobalCommands, registerGuildCommands } from './command-registration.js';
 import { startPanelServer } from './panel-server.js';
 import { ApplicationStore } from './store.js';
 import { FeatureStore } from './feature-store.js';
@@ -52,6 +52,13 @@ let shutdownPromise;
 
 const errorMessage = '❌ Nie udało się wykonać operacji. Spróbuj ponownie lub skontaktuj się z administracją.';
 
+async function replyFailure(interaction) {
+  const payload = { content: errorMessage };
+  if (!interaction.isRepliable?.()) return;
+  if (interaction.deferred || interaction.replied) await interaction.editReply(payload).catch(() => {});
+  else await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral }).catch(() => {});
+}
+
 function reportFailure(context, error) {
   console.error(`${context}:`, sanitizeDiagnostic(error, [cfg.token]));
   void statusReporter.reportError(context, error);
@@ -76,10 +83,12 @@ client.once(Events.ClientReady, async ready => {
   shutdownTimers.add(statusTimer);
   statusTimer.unref?.();
   await statusReporter.online();
-  await registerGuildCommands({guild:{id:'global',name:'Komendy globalne',commands:ready.application.commands},commands:proCommands,isActive:()=>!shutdownPromise,reportFailure});
+  await registerGlobalCommands({ applicationCommands: ready.application.commands, commands: proCommands, isActive: () => !shutdownPromise, reportFailure });
   const guild = await ready.guilds.fetch(cfg.guildId).catch(() => null);
   if (!guild) console.error('Bot nie ma dostępu do głównego GUILD_ID; pozostałe serwery pozostają aktywne.');
-  for (const joined of ready.guilds.cache.values()) await initializeGuild(joined);
+  for (const joined of ready.guilds.cache.values()) {
+    await initializeGuild(joined).catch(error => reportFailure(`Konfiguracja serwera ${joined?.name || 'nieznany'} (${joined?.id || 'bez id'})`, error));
+  }
   const levelTimer = setInterval(() => levelSystem.tick().catch(error => reportFailure('Błąd XP za rozmowy', error)), 15000);
   shutdownTimers.add(levelTimer);
   levelTimer.unref?.();
@@ -148,12 +157,12 @@ client.on(Events.InteractionCreate, async interaction => {
   }
   if (interaction.isChatInputCommand() && farewellCommands.some(command => command.name === interaction.commandName)) {
     try { await farewellSystem.command(interaction); }
-    catch (error) { reportFailure('Błąd konfiguracji pożegnań', error); }
+    catch (error) { reportFailure('Błąd konfiguracji pożegnań', error); await replyFailure(interaction); }
     return;
   }
   if (interaction.isChatInputCommand() && welcomeCommands.some(command => command.name === interaction.commandName)) {
     try { await welcomeSystem.command(interaction); }
-    catch (error) { reportFailure('Błąd konfiguracji powitań', error); }
+    catch (error) { reportFailure('Błąd konfiguracji powitań', error); await replyFailure(interaction); }
     return;
   }
   if (interaction.isChatInputCommand() && interaction.commandName === 'aktualizacja') {

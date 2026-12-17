@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Collection, ChannelType, PermissionFlagsBits as P } from 'discord.js';
+import { Collection, ChannelType, OverwriteType, PermissionFlagsBits as P, PermissionOverwrites } from 'discord.js';
 import { createServerRebuildSystem, rebuildCommands } from '../src/server-rebuild.js';
 import { serverLayout, layoutCount } from '../src/server-layout.js';
 import { initialState } from '../src/feature-store.js';
@@ -80,6 +80,11 @@ test('potwierdzenie tworzy cały nowy układ przed usuwaniem wyłącznie starych
   assert.equal(f.state.moderation.logChannelId,f.job().created['logs.moderation']);
   assert.equal(f.state.tickets.panels[0].active,false);assert.equal(f.state.tickets.panels[1].active,undefined);
   const privateCategory=f.created.find(c=>c.name==='📜 LOGI');assert.ok(privateCategory.permissionOverwrites[0].deny.includes(P.ViewChannel));
+  assert.equal(privateCategory.permissionOverwrites[0].type,OverwriteType.Role);
+  assert.equal(privateCategory.permissionOverwrites[1].type,OverwriteType.Member);
+  assert.equal(privateCategory.permissionOverwrites[2].type,OverwriteType.Member);
+  const blind={roles:{resolve:()=>null},client:{users:{resolve:()=>null}}};
+  for(const overwrite of privateCategory.permissionOverwrites)assert.equal(PermissionOverwrites.resolve(overwrite,blind).id,String(overwrite.id));
   assert.equal(f.updates[0].rulesChannel,f.job().created['start.rules']);
 });
 test('błąd tworzenia zatrzymuje proces przed jakimkolwiek usunięciem',async()=>{
