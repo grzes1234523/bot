@@ -46,6 +46,46 @@ test('wiadomości i członkowie trafiają na odrębne kanały, pozostałe na dom
   assert.deepEqual(f.state.botLogs.map(entry=>entry.channelId),destinations);
 });
 
+test('zmiana statusu głosu nie trafia do logów, a wejście, przeniesienie i wyjście tak', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture();
+  f.state.voiceSupport = { channelId: 'poczekalnia', supportRoleId: null };
+  const member = { id: 'user', user: { bot: false } };
+  const voice = (id, extra = {}) => ({ guild: f.guild, member, channel: id ? { id } : null, channelId: id, selfMute: false, selfDeaf: false, serverMute: false, serverDeaf: false, selfVideo: false, streaming: false, suppress: false, ...extra });
+  const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); };
+  const text = () => (f.state.botLogs ?? []).map(entry => entry.description).join('\n');
+
+  await f.handlers.voiceState(voice('lobby'), voice('lobby', { selfMute: true }));
+  await f.handlers.voiceState(voice('lobby', { selfMute: true }), voice('lobby'));
+  await f.handlers.voiceState(voice('lobby'), voice('lobby', { selfDeaf: true }));
+  await f.handlers.voiceState(voice('lobby'), voice('lobby', { serverMute: true, serverDeaf: true, selfVideo: true, streaming: true, suppress: true }));
+  t.mock.timers.tick(1000);
+  await settle();
+  assert.equal(f.sent.length, 0);
+  assert.equal(f.state.botLogs, undefined);
+
+  await f.handlers.voiceState(voice(null), voice('lobby'));
+  await f.handlers.voiceState(voice('lobby'), voice('lobby', { selfMute: true }));
+  t.mock.timers.tick(1000);
+  await settle();
+  assert.equal(f.sent.length, 1);
+  assert.match(text(), /Dołączył do kanału głosowego: <#lobby>/);
+  assert.equal(text().includes('Zmienił status'), false);
+  assert.equal(text().includes('Mikrofon użytkownika'), false);
+
+  await f.handlers.voiceState(voice('lobby', { selfMute: true }), voice('talk'));
+  t.mock.timers.tick(1000);
+  await settle();
+  await f.handlers.voiceState(voice('talk'), voice(null));
+  await settle();
+  assert.match(text(), /Przeniósł się z <#lobby> do <#talk>/);
+  assert.match(text(), /Opuścił kanał głosowy: <#talk>/);
+  assert.equal(text().includes('Słuchawki użytkownika'), false);
+  assert.equal(f.sent.length, 3);
+  assert.deepEqual(f.state.botLogs.map(entry => entry.event), ['voice', 'voice', 'voice']);
+  assert.ok(f.sent.every(payload => payload.embeds[0].toJSON().title === '🎙️ Aktywność głosowa'));
+});
+
 test('można zapisać komplet osobnych kanałów bez domyślnego i zachować je przy starszym zapisie',async()=>{
   const f=fixture();const body={...logSettings({}),channelId:null};
   body.eventChannels=Object.fromEntries(Object.keys(body.events).map(key=>[key,`log-${key}`]));
