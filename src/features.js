@@ -19,6 +19,10 @@ import { collectServerStatistics, ensureStatisticsMembers } from './server-stati
 import { botInvite } from './guild-store.js';
 const command = name => new SlashCommandBuilder().setName(name);
 const adminCommand = name => command(name).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).setDMPermission(false);
+const moderationCommand = (name, permission) => command(name).setDefaultMemberPermissions(permission).setDMPermission(false);
+const moderationUser = option => option.setName('uzytkownik').setDescription('Użytkownik').setRequired(true);
+const moderationReason = option => option.setName('powod').setDescription('Powód').setMaxLength(400);
+const moderationMinutes = option => option.setName('minuty').setDescription('Czas od 1 do 40320 minut').setMinValue(1).setMaxValue(40320).setRequired(true);
 
 export const featureCommands = [
   command('zapros').setDescription('Pokazuje link do dodania StrefaBota na inny serwer.'),
@@ -47,15 +51,29 @@ export const featureCommands = [
     .addChannelOption(o => o.setName('kanal').setDescription('Kanał głosowy, w którym użytkownicy mogą czekać').addChannelTypes(ChannelType.GuildVoice).setRequired(true))
     .addRoleOption(o => o.setName('obsluga').setDescription('Rola powiadamiana o osobie czekającej na pomoc')),
   adminCommand('moderacja-timeout').setDescription('Wycisza użytkownika na określony czas.')
-    .addUserOption(o => o.setName('uzytkownik').setDescription('Użytkownik').setRequired(true))
-    .addIntegerOption(o => o.setName('minuty').setDescription('Czas od 1 do 40320 minut').setMinValue(1).setMaxValue(40320).setRequired(true))
-    .addStringOption(o => o.setName('powod').setDescription('Powód').setMaxLength(400)),
+    .addUserOption(moderationUser)
+    .addIntegerOption(moderationMinutes)
+    .addStringOption(moderationReason),
+  moderationCommand('mute', PermissionFlagsBits.ModerateMembers).setDescription('Wycisza użytkownika na określony czas.')
+    .addUserOption(moderationUser)
+    .addIntegerOption(moderationMinutes)
+    .addStringOption(moderationReason),
+  moderationCommand('unmute', PermissionFlagsBits.ModerateMembers).setDescription('Zdejmuje wyciszenie użytkownika.')
+    .addUserOption(moderationUser)
+    .addStringOption(moderationReason),
   adminCommand('moderacja-kick').setDescription('Wyrzuca użytkownika z serwera.')
     .addUserOption(o => o.setName('uzytkownik').setDescription('Użytkownik').setRequired(true))
     .addStringOption(o => o.setName('powod').setDescription('Powód').setMaxLength(400)),
   adminCommand('moderacja-ban').setDescription('Banuje użytkownika na serwerze.')
-    .addUserOption(o => o.setName('uzytkownik').setDescription('Użytkownik').setRequired(true))
-    .addStringOption(o => o.setName('powod').setDescription('Powód').setMaxLength(400)),
+    .addUserOption(moderationUser)
+    .addStringOption(moderationReason),
+  moderationCommand('ban', PermissionFlagsBits.BanMembers).setDescription('Banuje użytkownika na serwerze.')
+    .addUserOption(moderationUser)
+    .addStringOption(moderationReason)
+    .addIntegerOption(o => o.setName('usun-wiadomosci').setDescription('Usuń wiadomości z ostatnich dni (0–7)').setMinValue(0).setMaxValue(7)),
+  moderationCommand('unban', PermissionFlagsBits.BanMembers).setDescription('Zdejmuje bana z użytkownika po ID.')
+    .addStringOption(o => o.setName('id').setDescription('ID zbanowanego użytkownika').setRequired(true).setMinLength(17).setMaxLength(20))
+    .addStringOption(moderationReason),
   adminCommand('moderacja-ostrzegaj').setDescription('Zapisuje ostrzeżenie użytkownika.')
     .addUserOption(o => o.setName('uzytkownik').setDescription('Użytkownik').setRequired(true))
     .addStringOption(o => o.setName('powod').setDescription('Powód ostrzeżenia').setRequired(true).setMaxLength(400)),
@@ -321,26 +339,49 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
   function cryptoRandomInt(max) { return Math.floor(Math.random() * max); }
 
   async function moderate(interaction, name) {
-    const user = interaction.options.getUser('uzytkownik', true);
     const reason = interaction.options.getString('powod') || `Akcja moderatora ${interaction.user.tag}`;
+    if (name === 'unban') {
+      const rawId = interaction.options.getString('id', true).trim();
+      if (!/^\d{17,20}$/.test(rawId)) return reply(interaction, 'Podaj poprawne ID użytkownika (17–20 cyfr).');
+      try {
+        await interaction.guild.members.unban(rawId, reason);
+      } catch (error) {
+        if (Number(error.code) === 10026) return reply(interaction, 'Ten użytkownik nie jest zbanowany.');
+        throw error;
+      }
+      await log(interaction.guild, '🔓 Unban', `Użytkownik: <@${rawId}>\nModerator: <@${interaction.user.id}>\nPowód: ${reason}`, 0x57f287);
+      return reply(interaction, `✅ Odbanowano <@${rawId}>.`);
+    }
+    const user = interaction.options.getUser('uzytkownik', true);
     const member = await interaction.guild.members.fetch(user.id).catch(() => null);
-    if (name !== 'moderacja-ban' && !member) return reply(interaction, 'Tego użytkownika nie ma na serwerze.');
+    if (name !== 'moderacja-ban' && name !== 'ban' && !member) return reply(interaction, 'Tego użytkownika nie ma na serwerze.');
     if (member && (member.id === interaction.guild.ownerId || member.id === client.user.id)) return reply(interaction, 'Nie można zastosować tej akcji wobec właściciela serwera ani bota.');
     if (member && !await ensureModerationTarget(interaction, member)) return;
-    if (name === 'moderacja-timeout') {
+    if (name === 'moderacja-timeout' || name === 'mute') {
       const minutes = interaction.options.getInteger('minuty', true);
       await member.timeout(minutes * 60 * 1000, reason);
       await log(interaction.guild, '⏱️ Timeout', `Użytkownik: <@${user.id}>\nCzas: ${minutes} min\nModerator: <@${interaction.user.id}>\nPowód: ${reason}`, 0xedaa33);
       return reply(interaction, `✅ Wyciszono <@${user.id}> na ${minutes} min.`);
+    }
+    if (name === 'unmute') {
+      if (!(member.communicationDisabledUntilTimestamp > Date.now())) return reply(interaction, 'Ten użytkownik nie jest wyciszony.');
+      await member.timeout(null, reason);
+      await log(interaction.guild, '🔊 Zdjęto timeout', `Użytkownik: <@${user.id}>\nModerator: <@${interaction.user.id}>\nPowód: ${reason}`, 0x57f287);
+      return reply(interaction, `✅ Zdjęto wyciszenie użytkownika <@${user.id}>.`);
     }
     if (name === 'moderacja-kick') {
       await member.kick(reason);
       await log(interaction.guild, '👢 Kick', `Użytkownik: <@${user.id}>\nModerator: <@${interaction.user.id}>\nPowód: ${reason}`, 0xedaa33);
       return reply(interaction, `✅ Wyrzucono <@${user.id}> z serwera.`);
     }
-    if (name === 'moderacja-ban') {
-      await interaction.guild.members.ban(user.id, { reason });
-      await log(interaction.guild, '🔨 Ban', `Użytkownik: <@${user.id}>\nModerator: <@${interaction.user.id}>\nPowód: ${reason}`, 0xed4245);
+    if (name === 'moderacja-ban' || name === 'ban') {
+      const days = name === 'ban' ? interaction.options.getInteger('usun-wiadomosci') : null;
+      if (days != null && (!Number.isInteger(days) || days < 0 || days > 7)) return reply(interaction, 'Liczba dni do usunięcia wiadomości musi być od 0 do 7.');
+      const options = { reason };
+      if (days) options.deleteMessageSeconds = days * 24 * 60 * 60;
+      await interaction.guild.members.ban(user.id, options);
+      const deleted = days ? `\nUsunięte wiadomości: ostatnie ${days} ${days === 1 ? 'dzień' : 'dni'}` : '';
+      await log(interaction.guild, '🔨 Ban', `Użytkownik: <@${user.id}>\nModerator: <@${interaction.user.id}>\nPowód: ${reason}${deleted}`, 0xed4245);
       return reply(interaction, `✅ Zbanowano <@${user.id}>.`);
     }
   }
@@ -463,8 +504,8 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
       await log(interaction.guild, '📞 Kanał wsparcia głosowego', `Kanał oczekiwania: <#${channel.id}>\nRola obsługi: ${supportRole ? `<@&${supportRole.id}>` : 'nieustawiona'}\nUstawił: <@${interaction.user.id}>`);
       return reply(interaction, `✅ Ustawiono kanał wsparcia głosowego: <#${channel.id}>.`);
     }
-    if (name.startsWith('moderacja-')) {
-      const permissionKey = ({ 'moderacja-ostrzezenia': 'viewWarnings', 'moderacja-kick': 'kick', 'moderacja-ostrzegaj': 'warn', 'moderacja-timeout': 'timeout', 'moderacja-ban': 'ban', 'moderacja-slowmode': 'slowmode' })[name];
+    if (name.startsWith('moderacja-') || ['mute', 'unmute', 'ban', 'unban'].includes(name)) {
+      const permissionKey = ({ 'moderacja-ostrzezenia': 'viewWarnings', 'moderacja-kick': 'kick', 'moderacja-ostrzegaj': 'warn', 'moderacja-timeout': 'timeout', mute: 'timeout', unmute: 'timeout', 'moderacja-ban': 'ban', ban: 'ban', unban: 'ban', 'moderacja-slowmode': 'slowmode' })[name];
       if (permissionKey ? !await ensureModerationPermission(interaction, permissionKey) : !await ensureManager(interaction)) return true;
       if (name === 'moderacja-ostrzegaj') {
         const user = interaction.options.getUser('uzytkownik', true);
