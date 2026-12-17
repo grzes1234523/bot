@@ -38,6 +38,15 @@ test('brak uprawnień lub błędny kolor nie tworzy elementów',async()=>{
  f.i.memberPermissions.has=()=>true;f.options.kolor='nie-kolor';await f.system.command(f.i);assert.equal(f.roles.size,0);
  f.i.commandName='rozbuduj-serwer';f.i.user.id='other';await f.system.command(f.i);assert.equal(f.channels.size,0);
 });
+test('układ serwera nie ustawia default_member_permissions, a osoba inna niż właściciel jest odrzucana',async()=>{
+ for(const name of ['rozbuduj-serwer','przebuduj-serwer','serwer-przebuduj']){
+  const payload=JSON.parse(JSON.stringify(serverBuilderCommands.find(command=>command.name===name).toJSON()));
+  assert.equal(payload.default_member_permissions??null,null,name);
+  assert.equal(payload.dm_permission,false,name);
+  const f=fixture();f.i.commandName=name;f.i.user.id='other';await f.system.command(f.i);
+  assert.equal(f.channels.size,0,name);assert.equal(f.roles.size,0,name);assert.match(f.replies.at(-1).content,/właściciel/);
+ }
+});
 test('nazwy komend są unikalne i obejmują dodawanie kanału, kategorii i roli',()=>{
  const names=serverBuilderCommands.map(c=>c.toJSON().name);assert.equal(new Set(names).size,names.length);for(const name of ['kanal-dodaj','kategoria-dodaj','rola-dodaj'])assert.ok(names.includes(name));
 });

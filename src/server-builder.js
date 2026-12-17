@@ -2,7 +2,7 @@ import { ChannelType, MessageFlags, PermissionFlagsBits as P, SlashCommandBuilde
 import { serverPresets, presetChoices } from './server-presets.js';
 import { memberOverwrite, roleOverwrite } from './permission-overwrites.js';
 
-const fullCommand=name=>new SlashCommandBuilder().setName(name).setDescription('Dodaje brakujące kanały, kategorie i role całego serwera. NICZEGO NIE USUWA.').setDMPermission(false).setDefaultMemberPermissions(P.Administrator).addStringOption(o=>o.setName('wariant').setDescription(`Wybierz układ 1-${presetChoices.length}; domyślnie 3. Rozbudowana społeczność`).addChoices(...presetChoices));
+const fullCommand=name=>new SlashCommandBuilder().setName(name).setDescription('Dodaje brakujące kanały, kategorie i role całego serwera. NICZEGO NIE USUWA.').setDMPermission(false).addStringOption(o=>o.setName('wariant').setDescription(`Wybierz układ 1-${presetChoices.length}; domyślnie 3. Rozbudowana społeczność`).addChoices(...presetChoices));
 export const serverBuilderCommands=[
   ...['rozbuduj-serwer','przebuduj-serwer','serwer-przebuduj'].map(fullCommand),
   new SlashCommandBuilder().setName('kategoria-dodaj').setDescription('Tworzy kategorię, zachowując obecne kanały.').setDMPermission(false).setDefaultMemberPermissions(P.ManageChannels)

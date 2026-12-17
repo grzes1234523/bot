@@ -26,7 +26,9 @@ function fixture(){
 }
 test('komenda udostępnia tylko podgląd, status i anulowanie',()=>{
   const command=rebuildCommands[0].toJSON();assert.equal(command.name,'serwer-przebuduj');
-  assert.equal(command.default_member_permissions,String(P.Administrator));
+  assert.equal(command.default_member_permissions??null,null);
+  assert.equal(command.dm_permission,false);
+  assert.equal(rebuildCommands.find(item=>item.name==='przebuduj-serwer').toJSON().default_member_permissions??null,null);
   assert.deepEqual(command.options[0].choices.map(c=>c.value),['preview','status','cancel']);
   assert.equal(command.options[1].name,'potwierdzenie');
   assert.equal(serverLayout.length,10);assert.equal(layoutCount(),51);
@@ -44,6 +46,10 @@ test('przebuduj-serwer wykonuje cały układ bez opcji, przycisku i formularza',
 test('komenda bez parametrów nadal odrzuca administratora niebędącego właścicielem',async()=>{
   const f=fixture();f.i.commandName='przebuduj-serwer';f.i.user.id='admin';await f.system().command(f.i);
   assert.equal(f.created.length,0);assert.equal(f.deleted.length,0);assert.match(f.replies.at(-1).content,/właściciel/);
+});
+test('serwer-przebuduj odrzuca osobę, która nie jest właścicielem serwera',async()=>{
+  const f=fixture();f.i.commandName='serwer-przebuduj';f.i.user.id='admin';await f.system().command(f.i);
+  assert.equal(f.created.length,0);assert.equal(f.deleted.length,0);assert.equal(f.job(),undefined);assert.match(f.replies.at(-1).content,/właściciel/);
 });
 test('błędny ID w opcji potwierdzenia nie tworzy planu i nie uruchamia usuwania',async()=>{
   const f=fixture();f.i.options.getString=name=>name==='potwierdzenie'?`USUN ${otherGuild}`:null;
