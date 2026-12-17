@@ -1,7 +1,7 @@
 import { ChannelType, MessageFlags, PermissionFlagsBits as P, SlashCommandBuilder } from 'discord.js';
 import { serverPresets, presetChoices } from './server-presets.js';
 
-const fullCommand=name=>new SlashCommandBuilder().setName(name).setDescription('Dodaje brakujące kanały, kategorie i role całego serwera. NICZEGO NIE USUWA.').setDMPermission(false).setDefaultMemberPermissions(P.Administrator).addStringOption(o=>o.setName('wariant').setDescription('Wybierz układ; domyślnie 3. Rozbudowana społeczność').addChoices(...presetChoices));
+const fullCommand=name=>new SlashCommandBuilder().setName(name).setDescription('Dodaje brakujące kanały, kategorie i role całego serwera. NICZEGO NIE USUWA.').setDMPermission(false).setDefaultMemberPermissions(P.Administrator).addStringOption(o=>o.setName('wariant').setDescription(`Wybierz układ 1-${presetChoices.length}; domyślnie 3. Rozbudowana społeczność`).addChoices(...presetChoices));
 export const serverBuilderCommands=[
   ...['rozbuduj-serwer','przebuduj-serwer','serwer-przebuduj'].map(fullCommand),
   new SlashCommandBuilder().setName('kategoria-dodaj').setDescription('Tworzy kategorię, zachowując obecne kanały.').setDMPermission(false).setDefaultMemberPermissions(P.ManageChannels)
@@ -58,7 +58,7 @@ export function createServerBuilderSystem({client}) {
       };
       if(full){
         const preset=serverPresets[i.options.getString('wariant')??'spolecznosc'];
-        if(!preset)throw new Error('Wybierz jeden z czterech dostępnych wariantów.');
+        if(!preset)throw new Error(`Wybierz jeden z ${presetChoices.length} dostępnych wariantów.`);
         const presetRoles=preset.roles.map(name=>layoutRoles.find(r=>r.name===name)??{name,color:0x8b5cf6});
         const staff=[];for(const role of presetRoles){const created=await ensureRole(role);if(/Administrator|Moderator/.test(role.name))staff.push(created.id);}
         for(const category of preset.categories){

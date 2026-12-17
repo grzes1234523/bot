@@ -1,6 +1,20 @@
 /** Jedno źródło wpisów o zmianach bota i strony. Daty pochodzą z historii gita. */
 export const changelogReleases = [
   {
+    id: '2026.12.17-warianty',
+    version: '2026.12.17',
+    date: '2026-12-17',
+    zmienione: [
+      'Opcja wariant komend przebuduj-serwer, rozbuduj-serwer i serwer-przebuduj ma 20 numerowanych układów. Warianty 1–4 i domyślna Rozbudowana społeczność działają jak wcześniej.',
+    ],
+    dodane: [
+      'Układ Obecny styl serwera: kanały emoji｜nazwa, w tym ekonomia, ranking, tickety i strefa głosowa.',
+      'Układy Minecraft / BoxPvP, Survival / SMP, Anarchia, E-sport i Turnieje, Streamer / YouTube oraz Roleplay.',
+      'Układy Klan / Gildia, Ekonomia i Handel, 4Fun i Mini-gry, Muzyka i Chill, Technologia i Programowanie, Anime i Popkultura, Społeczność VIP / Premium, Nocny / Estetyczny i Mega All-in-One.',
+    ],
+    usuniete: [],
+  },
+  {
     id: '2026.12.17-moderacja',
     version: '2026.12.17',
     date: '2026-12-17',
