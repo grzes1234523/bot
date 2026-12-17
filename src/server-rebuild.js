@@ -4,10 +4,10 @@ import { serverLayout, layoutCount, applyLayoutSettings } from './server-layout.
 import { guildStore } from './guild-store.js';
 import { memberOverwrite, roleOverwrite } from './permission-overwrites.js';
 
-export const rebuildCommands = [new SlashCommandBuilder().setName('serwer-przebuduj').setDescription('Przebudowa kanałów; potwierdzenie USUN ID_SERWERA uruchamia ją od razu.').setDMPermission(false).setDefaultMemberPermissions(P.Administrator)
+export const rebuildCommands = [new SlashCommandBuilder().setName('serwer-przebuduj').setDescription('Przebudowa kanałów; potwierdzenie USUN ID_SERWERA uruchamia ją od razu.').setDMPermission(false)
   .addStringOption(o=>o.setName('tryb').setDescription('Bez potwierdzenia pokazuje podgląd.').addChoices({name:'Podgląd nowego układu',value:'preview'},{name:'Status ostatniej przebudowy',value:'status'},{name:'Anuluj lub zatrzymaj',value:'cancel'}))
   .addStringOption(o=>o.setName('potwierdzenie').setDescription('USUN ID_SERWERA — od razu trwale usuwa stare kanały i wiadomości.').setMaxLength(50)),
-  new SlashCommandBuilder().setName('przebuduj-serwer').setDescription('USUWA stare kanały i wiadomości. Od razu tworzy nowy układ całego serwera. Tylko właściciel.').setDMPermission(false).setDefaultMemberPermissions(P.Administrator),
+  new SlashCommandBuilder().setName('przebuduj-serwer').setDescription('USUWA stare kanały i wiadomości. Od razu tworzy nowy układ całego serwera. Tylko właściciel.').setDMPermission(false),
 ];
 const running = new Set(['creating','deleting','configuring']);
 const phrase = guildId => `USUN ${guildId}`;

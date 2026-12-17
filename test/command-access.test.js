@@ -6,14 +6,18 @@ import {featureCommands,createFeatureHandlers} from '../src/features.js';
 import {proCommands,createProSystem,isProCommand} from '../src/pro-system.js';
 import {createRecruitmentHandlers} from '../src/recruitment.js';
 const publicNames=new Set(['zapros','statystyki','ekonomia-portfel','ekonomia-daily','ekonomia-praca','ekonomia-przelej','ekonomia-ranking','ekonomia-bank','level','poziom','ranking','zabawa','pomysl','rekrutacja-status','rekrutacja-moje','rekrutacja-pomoc']);
+const ownerOnlyNames=new Set(['rozbuduj-serwer','przebuduj-serwer','serwer-przebuduj']);
 const directModeration={mute:P.ModerateMembers,unmute:P.ModerateMembers,ban:P.BanMembers,unban:P.BanMembers};
 test('komendy gracza pozostają publiczne, wszystkie pozostałe mają ograniczenia Discorda',()=>{
- for(const command of commands){const d=command.toJSON();if(publicNames.has(d.name))assert.equal(d.default_member_permissions??null,null,d.name);else assert.ok(d.default_member_permissions,d.name);}
+ for(const command of commands){const d=command.toJSON();if(publicNames.has(d.name)||ownerOnlyNames.has(d.name))assert.equal(d.default_member_permissions??null,null,d.name);else assert.ok(d.default_member_permissions,d.name);}
  const names=commands.map(c=>c.name);assert.equal(new Set(names).size,names.length);
 });
 test('administracyjna rekrutacja i konfiguracja modułów wymagają Zarządzania serwerem',()=>{
  for(const command of [...recruitmentCommands,...featureCommands].filter(c=>!publicNames.has(c.name)&&c.name!=='wyczysc'&&!(c.name in directModeration))){const d=command.toJSON();assert.equal(d.default_member_permissions,String(P.ManageGuild),d.name);assert.equal(d.dm_permission,false);}
  for(const [name,permission] of Object.entries(directModeration)){const d=featureCommands.find(c=>c.name===name).toJSON();assert.equal(d.default_member_permissions,String(permission),name);assert.equal(d.dm_permission,false);}
+});
+test('układ całego serwera nie ma bramki Discorda i działa tylko na serwerze',()=>{
+ for(const name of ownerOnlyNames){const d=commands.find(c=>c.name===name).toJSON();const payload=JSON.parse(JSON.stringify(d));assert.equal(payload.default_member_permissions??null,null,name);assert.equal(payload.dm_permission,false,name);}
 });
 test('ticket gracza nie zawiera konfiguracji ani operacji obsługi',()=>{
  const defs=proCommands.map(c=>c.toJSON());const personal=defs.find(c=>c.name==='ticket'),admin=defs.find(c=>c.name==='ticket-admin');
