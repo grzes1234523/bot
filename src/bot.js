@@ -7,17 +7,17 @@ import { registerGuildCommands } from './command-registration.js';
 import { startPanelServer } from './panel-server.js';
 import { ApplicationStore } from './store.js';
 import { FeatureStore } from './feature-store.js';
-import { isFeatureCommand, featureCommands } from './features.js';
+import { isFeatureCommand } from './features.js';
 import { createGuildRuntimes } from './guild-runtime.js';
 import { createGuildApplicationStores } from './guild-applications.js';
-import { recruitmentCommands } from './commands.js';
+import { guildRegistrationCommands } from './commands.js';
 import { createProSystem, isProCommand, proCommands } from './pro-system.js';
 import { closeDatabase, databaseEnabled } from './database.js';
 import { BotStatusReporter, sanitizeDiagnostic } from './status-reporter.js';
 import { WorkerStatus } from './worker-status.js';
 import { withTimeout } from './async-operation.js';
 import { levelCommands } from './levels.js';
-import { changelogCommands, handleChangelogCommand, publishGuildChangelog } from './changelog.js';
+import { handleChangelogCommand, publishGuildChangelog } from './changelog.js';
 import { welcomeCommands, farewellCommands } from './welcome.js';
 import { communityCommands } from './community.js';
 import { createServerBuilderSystem, serverBuilderCommands } from './server-builder.js';
@@ -67,6 +67,9 @@ function publishWorkerStatus(ready = client.isReady()) {
 
 client.once(Events.ClientReady, async ready => {
   console.log(`✅ Zalogowano jako ${ready.user.tag} | rekrutacja 3.0`);
+  const connectedGuilds = [...ready.guilds.cache.values()];
+  const guildList = connectedGuilds.map(guild => `${guild.name ?? 'nieznany'} (${guild.id})`).join(', ');
+  console.log(`✅ Połączone serwery (${connectedGuilds.length}): ${guildList || 'brak'}`);
   await publishWorkerStatus();
   if (shutdownPromise) return;
   const statusTimer = setInterval(() => { void publishWorkerStatus(); }, 15_000);
@@ -110,7 +113,7 @@ function initializeGuild(guild) {
   if (initializingGuilds.has(guild.id)) return initializingGuilds.get(guild.id);
   const task = (async () => {
     const registration = await registerGuildCommands({ guild,
-      commands: [...serverBuilderCommands, ...recruitmentCommands, ...featureCommands, ...levelCommands, ...welcomeCommands, ...farewellCommands, ...communityCommands, ...changelogCommands, ...proCommands],
+      commands: guildRegistrationCommands,
       isActive: () => client.guilds.cache.has(guild.id) && !shutdownPromise, reportFailure });
     if (!registration.ok || !client.guilds.cache.has(guild.id)) return;
     await publishGuildChangelog(guild, featureStore, { log: message => console.error(message), primaryGuildId: cfg.guildId, staffRoleId: cfg.staffRoleId, channelId: process.env.CHANGELOG_CHANNEL_ID });
