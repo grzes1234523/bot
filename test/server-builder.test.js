@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {Collection,ChannelType} from 'discord.js';
+import {Collection,ChannelType,PermissionFlagsBits as P} from 'discord.js';
 import {createServerBuilderSystem,serverBuilderCommands} from '../src/server-builder.js';
-import {serverPresets} from '../src/server-presets.js';
+import {serverLayout} from '../src/server-layout.js';
+import {presetChoices,serverPresets} from '../src/server-presets.js';
 function fixture(){
  const channels=new Collection(),roles=new Collection(),created=[],assigned=[],deleted=[],replies=[];let seq=0;
  const channel=options=>({id:`c${++seq}`,guildId:'guild',name:options.name,type:options.type,parentId:options.parent??null,permissionsFor:()=>({has:()=>true}),permissionOverwrites:{cache:new Collection()},delete:async()=>{deleted.push(1);throw new Error('Nie wolno usuwać');}});
@@ -42,11 +43,124 @@ for(const [key,preset] of Object.entries(serverPresets))test(`wariant ${key}: w�
  assert.equal(f.channels.size,preset.categories.reduce((n,c)=>n+1+c.channels.length,0));
  assert.deepEqual([...f.roles.values()].map(r=>r.name).sort(),[...preset.roles].sort());
  assert.equal(f.deleted.length,0);assert.match(f.replies.at(-1).content,new RegExp(preset.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
- const count=f.channels.size;await f.system.command(f.i);assert.equal(f.channels.size,count);assert.equal(f.roles.size,preset.roles.length);
+ const count=f.channels.size; await f.system.command(f.i);assert.equal(f.channels.size,count);assert.equal(f.roles.size,preset.roles.length);
 });
-test('każda komenda pełnego układu udostępnia cztery warianty',()=>{
- for(const command of serverBuilderCommands.slice(0,3))assert.equal(command.toJSON().options.find(o=>o.name==='wariant').choices.length,4);
+const normalize=name=>name.normalize('NFKD').replace(/\p{M}/gu,'').toLocaleLowerCase('pl').replace(/[^\p{L}\p{N}]/gu,'');
+const commandTextLength=json=>{
+ const parts=[json.name,json.description];
+ const walk=options=>{for(const option of options??[]){parts.push(option.name,option.description);for(const choice of option.choices??[])parts.push(choice.name,String(choice.value));walk(option.options);}};
+ walk(json.options);
+ return parts.join('').length;
+};
+test('brak wariantu zostawia domyślny układ 3',async()=>{
+ const f=fixture();await f.system.command(f.i);assert.match(f.replies.at(-1).content,/3\. Rozbudowana społeczność/);assert.equal(f.channels.size,51);
+});
+test('warianty 1–4 zachowują dotychczasowe klucze, nazwy i kanały',()=>{
+ assert.deepEqual(presetChoices.slice(0,4).map(choice=>[choice.value,choice.name]),[
+  ['prosty','1. Prosty i czytelny'],['gaming','2. Gamingowy'],['spolecznosc','3. Rozbudowana społeczność'],['wydarzenia','4. Strefa z wydarzeniami'],
+ ]);
+ assert.equal(serverPresets.spolecznosc.categories,serverLayout);
+ assert.deepEqual(serverPresets.prosty.roles,['👑 Właściciel','🛡️ Administrator','🛡️ Moderator','🎮 Gracz','🤖 Bot','👤 Gość']);
+ assert.deepEqual(serverPresets.prosty.categories.map(category=>[category.name,category.channels.map(channel=>channel.name)]),[
+  ['👋 START',['👋・powitania','📜・regulamin','✅・weryfikacja','💔・pożegnania']],
+  ['💬 SPOŁECZNOŚĆ',['💬・ogólny','🤣・memy','💡・pomysły']],
+  ['🔊 GŁOSOWE',['🚀・Lobby','🔊・Rozmowy']],
+  ['🎫 POMOC',['🎫・zgłoszenia','🎫・poczekalnia']],
+  ['🛡️ ADMINISTRACJA',['🛠️・administracja','🛡️・mod-chat','status-bota']],
+ ]);
+ assert.deepEqual(serverPresets.gaming.categories.map(category=>category.name),['👋 START','📢 INFORMACJE','🎮 GRY','🎲 ZABAWY','🔊 GŁOSOWE','🎫 POMOC','🛡️ ADMINISTRACJA','📜 LOGI']);
+ assert.deepEqual(serverPresets.wydarzenia.categories.at(2).channels.map(channel=>channel.name),['📋・zapisy','⚔️・drużyny','🏅・wyniki']);
+});
+test('każda komenda pełnego układu udostępnia 20 wariantów w limitach Discorda',()=>{
+ assert.equal(presetChoices.length,20);
+ assert.ok(presetChoices.length<=25);
+ assert.deepEqual(presetChoices.map(choice=>choice.value),Object.keys(serverPresets));
+ const names=presetChoices.map(choice=>choice.name);
+ assert.equal(new Set(names).size,20);
+ assert.equal(new Set(presetChoices.map(choice=>choice.value)).size,20);
+ for(let index=0;index<20;index++){
+  assert.match(names[index],new RegExp(`^${index+1}\\. `));
+  assert.equal(names[index],serverPresets[presetChoices[index].value].name);
+  assert.ok(names[index].length>=1&&names[index].length<=100,names[index]);
+  assert.ok(presetChoices[index].value.length>=1&&presetChoices[index].value.length<=100);
+ }
+ for(const command of serverBuilderCommands.slice(0,3)){
+  const json=command.toJSON();
+  const option=json.options.find(item=>item.name==='wariant');
+  assert.equal(option.required,false);
+  assert.equal(option.choices.length,20);
+  assert.ok(option.choices.length<=25);
+  assert.ok(option.description.length>=1&&option.description.length<=100);
+  assert.match(option.description,/1-20/);
+  assert.match(option.description,/3\. Rozbudowana społeczność/);
+  assert.deepEqual(option.choices.map(({name,value})=>[value,name]),presetChoices.map(choice=>[choice.value,choice.name]));
+  assert.ok(commandTextLength(json)<=4000,`${json.name} ma ${commandTextLength(json)} znaków treści`);
+  assert.ok(JSON.stringify(json).length<=8000);
+ }
+});
+test('każdy wariant mieści się w limitach kanałów i ról Discorda',()=>{
+ const signatures=new Set();
+ for(const [key,preset] of Object.entries(serverPresets)){
+  assert.ok(preset.categories.length>=1&&preset.categories.length<=50,key);
+  const total=preset.categories.reduce((sum,category)=>sum+1+category.channels.length,0);
+  assert.ok(total<=500,key);
+  const signature=[];
+  for(const category of preset.categories){
+   assert.equal(typeof category.name,'string',key);
+   assert.ok(category.name.length>=1&&category.name.length<=100,category.name);
+   assert.ok(category.channels.length>=1,category.name);
+   const seen=new Set();
+   for(const channel of category.channels){
+    assert.ok(channel.name.length>=1&&channel.name.length<=100,channel.name);
+    assert.ok(channel.type===ChannelType.GuildText||channel.type===ChannelType.GuildVoice,channel.name);
+    const id=`${channel.type}:${normalize(channel.name)}`;
+    assert.equal(seen.has(id),false,`${key}:${channel.name}`);
+    seen.add(id);
+    if(key==='obecny')assert.ok(channel.name.includes('\uFF5C')&&channel.name===channel.name.toLocaleLowerCase('pl'),channel.name);
+    else assert.equal(channel.name.includes('\uFF5C'),false,channel.name);
+   }
+   signature.push(`${normalize(category.name)}:${[...seen].join(',')}`);
+  }
+  for(const role of preset.roles)assert.ok(role.length>=1&&role.length<=100,role);
+  assert.equal(signatures.has(signature.join('|')),false,key);
+  signatures.add(signature.join('|'));
+ }
+ assert.equal(signatures.size,20);
+});
+test('obecny styl obejmuje sekcje Strefy i domyślne kanały serwera',()=>{
+ const obecny=serverPresets.obecny;
+ const blob=obecny.categories.map(category=>`${category.name}\n${category.channels.map(channel=>channel.name).join('\n')}`).join('\n');
+ for(const part of ['INFORMACJE','regulamin','SPOŁECZNOŚĆ','EKONOMIA','\uFF5Cekonomia','POZIOMY','rankingi','REKRUTACJA','POMOC','zgłoszenia','STREFA GŁOSOWA','utwórz-pokój','WYDARZENIA','konkursy','ADMINISTRACJA','LOGI'])assert.ok(blob.includes(part),part);
+ assert.equal(obecny.categories.find(category=>category.name.includes('ADMINISTRACJA')).private,true);
+ assert.equal(obecny.categories.find(category=>category.name.includes('LOGI')).private,true);
+ assert.equal(obecny.categories.find(category=>category.name.includes('REKRUTACJA')).channels.find(channel=>channel.name.includes('podania')).private,true);
+ const styled=new Set(obecny.categories.flatMap(category=>category.channels.map(channel=>normalize(channel.name))));
+ for(const channel of serverLayout.flatMap(category=>category.channels))assert.ok(styled.has(normalize(channel.name)),channel.name);
+});
+test('warianty 6–20 mają własne strefy tematyczne',()=>{
+ const themes={
+  minecraft:/boxpvp|skyblock/,survival:/mapa-smp|handel-smp/,anarchia:/anarchia|bounty/,esport:/scrimy|drabinka/,
+  streamer:/premiery|youtube/i,roleplay:/zasady-rp|Scena-RP/,klan:/rekrutacja-klanu|wojny-klanów/,handel:/aukcje|ranking-bogactwa/,
+  minigry:/kółko-i-krzyżyk|zgadnij-liczbę/,muzyka:/playlisty|Karaoke/,technologia:/code-review|snippety/,anime:/fanart|spoilery/,
+  vip:/przywileje|Salon-VIP/,nocny:/palety|playlista-nocna/,allinone:/aukcje|scrimy-ligi|Scena-główna/,
+ };
+ for(const [key,pattern] of Object.entries(themes)){
+  const blob=serverPresets[key].categories.flatMap(category=>[category.name,...category.channels.map(channel=>channel.name)]).join('\n');
+  assert.match(blob,pattern,key);
+  assert.ok(serverPresets[key].categories.some(category=>!serverLayout.some(item=>item.name===category.name)),key);
+ }
+});
+test('obecny styl zakłada prywatną administrację i kanały tylko do odczytu',async()=>{
+ const f=fixture();f.i.commandName='przebuduj-serwer';f.options.wariant='obecny';await f.system.command(f.i);
+ const admin=f.created.find(channel=>channel.name==='🛡️ ADMINISTRACJA');
+ assert.ok(admin.permissionOverwrites.find(overwrite=>overwrite.id==='guild').deny.includes(P.ViewChannel));
+ const rules=f.created.find(channel=>channel.name===`📜\uFF5Cregulamin`);
+ assert.equal(rules.permissionOverwrites.find(overwrite=>overwrite.id==='guild').deny&P.SendMessages,P.SendMessages);
+ const online=f.created.find(channel=>channel.name===`🟢\uFF5Conline`);
+ assert.equal(online.type,ChannelType.GuildVoice);
+ assert.equal(online.permissionOverwrites.find(overwrite=>overwrite.id==='guild').deny&P.Connect,P.Connect);
 });
 test('nieznany wariant nie tworzy niczego',async()=>{
  const f=fixture();f.options.wariant='brak';await f.system.command(f.i);assert.equal(f.channels.size,0);assert.equal(f.roles.size,0);
+ assert.match(f.replies.at(-1).content,/20 dostępnych wariantów/);
 });

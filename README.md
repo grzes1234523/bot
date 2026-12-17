@@ -255,7 +255,7 @@ Lista „Serwery” pokazuje serwery, których zalogowany użytkownik jest wła�
 
 ## Dodawanie kanałów, kategorii i ról
 
-- `/rozbuduj-serwer` uzupełnia cały układ: maksymalnie 10 kategorii, 41 kanałów i 8 ról. Wykonuje go właściciel serwera. Istniejące elementy o pasujących nazwach są używane ponownie; kolejne wywołanie nie duplikuje utworzonego układu.
+- `/rozbuduj-serwer` uzupełnia wybrany układ. Bez opcji `wariant` powstaje domyślna Rozbudowana społeczność: 10 kategorii i 41 kanałów. Wykonuje go właściciel serwera. Istniejące elementy o pasujących nazwach są używane ponownie; kolejne wywołanie nie duplikuje utworzonego układu.
 - `/kategoria-dodaj nazwa:Zabawy` tworzy jedną kategorię.
 - `/kanal-dodaj nazwa:milionerzy kategoria:Zabawy typ:Tekstowy` tworzy jeden kanał; kategoria jest opcjonalna, typ domyślnie tekstowy.
 - `/rola-dodaj nazwa:VIP kolor:#F1C40F` tworzy jedną rolę. Kolor jest opcjonalny.
@@ -266,18 +266,34 @@ Role domyślne: Właściciel, Administrator, Moderator, VIP, Gracz, Gość, Bot 
 
 Starsze nazwy `/przebuduj-serwer` i `/serwer-przebuduj` również oznaczają teraz wyłącznie dodawanie brakujących elementów. Opcje usuwania nie są rejestrowane, a dawne przyciski i formularze przebudowy są odrzucane. Moduł dawnej destrukcyjnej przebudowy nie jest podłączony do bota ani rejestru komend. Wdrożenie nie wykonuje komend na serwerze automatycznie.
 
-### Cztery warianty układu
+### Dwadzieścia wariantów układu
 
-W `/przebuduj-serwer` (także `/rozbuduj-serwer` i `/serwer-przebuduj`) wybierz opcję `wariant`:
+W `/przebuduj-serwer` (także `/rozbuduj-serwer` i `/serwer-przebuduj`) wybierz opcję `wariant`. Bez wyboru zostaje **3. Rozbudowana społeczność**.
 
 1. **Prosty i czytelny** — start, społeczność, rozmowy i pomoc.
 2. **Gamingowy** — gry, szukanie ekipy, zabawy i pokoje zespołów.
 3. **Rozbudowana społeczność** — domyślny pełny układ z rekrutacją i logami.
 4. **Strefa z wydarzeniami** — turnieje, zapisy, drużyny, wyniki i konkursy.
+5. **Obecny styl serwera** — układ Strefy Gry i Rozrywki. Kanały mają postać `emoji｜nazwa`, na przykład `💰｜ekonomia`. Obejmuje informacje i regulamin, społeczność, ekonomię, poziomy i ranking, rekrutację, tickety, strefę głosową z kanałem `➕｜utwórz-pokój`, wydarzenia i konkursy oraz prywatną administrację i logi. Nazwy odpowiadają domyślnym kanałom bota.
+6. **Minecraft / BoxPvP** — IP, tryby, ranking PvP, skyblock i arena.
+7. **Survival / SMP** — sezon, mapa, bazy, handel i wyprawy.
+8. **Anarchia** — sojusze, wojny, bounty i arena.
+9. **E-sport i Turnieje** — drabinka, scrimy, casterzy i taktyki.
+10. **Streamer / YouTube** — harmonogram, VOD, premiery i studio.
+11. **Roleplay** — lore, frakcje, miasto i sceny.
+12. **Klan / Gildia** — skład, rekrutacja klanu, strategie i sztab.
+13. **Ekonomia i Handel** — portfel, bank, aukcje i wymiana.
+14. **4Fun i Mini-gry** — Milionerzy, quizy, losowania i impreza.
+15. **Muzyka i Chill** — playlisty, koncerty, lo-fi i karaoke.
+16. **Technologia i Programowanie** — projekty, code review, nauka i standup.
+17. **Anime i Popkultura** — sezon, recenzje, fanart i seans.
+18. **Społeczność VIP / Premium** — przywileje, nagrody i salon VIP.
+19. **Nocny / Estetyczny** — nocne rozmowy, palety, cytaty i ambient.
+20. **Mega All-in-One** — pełna społeczność oraz targ, ligi i scena.
 
 Każdy wariant dodaje własne role bez automatycznego przypisywania ich członkom. Istniejące elementy o pasujących nazwach są używane ponownie, a pozostałe kanały i role pozostają. Zmiana wariantu uzupełnia serwer; nie usuwa poprzedniego układu. Kategorie administracji i logów są prywatne. Konfiguracja modułów bota pozostaje bez zmian.
 
-Przykład: `/przebuduj-serwer wariant:Gamingowy`. Cały układ może uruchomić właściciel serwera.
+Przykład: `/przebuduj-serwer wariant:Gamingowy` albo `/przebuduj-serwer wariant:Obecny styl serwera`. Cały układ może uruchomić właściciel serwera.
 
 ### Karta poziomu
 
