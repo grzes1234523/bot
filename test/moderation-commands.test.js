@@ -94,8 +94,8 @@ test('krótkie komendy mają uprawnienia Discorda i trafiają do rejestracji gil
     assert.match(panel, new RegExp(`<strong>/${name}</strong>`));
   }
   const created = [];
-  const guild = { id: '123', name: 'Testowy', available: true, commands: { fetch: async () => new Collection(), create: async data => created.push(data.name) } };
-  const result = await registerGuildCommands({ guild, commands: featureCommands.filter(command => shortNames.includes(command.name)) });
+  const guild = { id: '123', name: 'Testowy', available: true, commands: { set: async data => { created.push(...data.map(command => command.name)); } } };
+  const result = await registerGuildCommands({ guild, commands: featureCommands.filter(command => shortNames.includes(command.name)), log: () => {} });
   assert.equal(result.ok, true);
   assert.equal(result.updated, 4);
   assert.deepEqual(created.sort(), [...shortNames].sort());

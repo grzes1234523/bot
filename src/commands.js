@@ -4,6 +4,8 @@ import { levelCommands } from './levels.js';
 import { welcomeCommands, farewellCommands } from './welcome.js';
 import { communityCommands } from './community.js';
 import { serverBuilderCommands } from './server-builder.js';
+import { changelogCommands } from './changelog.js';
+import { proCommands } from './pro-system.js';
 
 const applicationId = command => command.addStringOption(opt =>
   opt.setName('id').setDescription('ID podania, np. A3D4F501').setRequired(true));
@@ -57,3 +59,4 @@ for(const command of recruitmentCommands){
 }
 
 export const commands = [...serverBuilderCommands, ...recruitmentCommands, ...featureCommands, ...levelCommands, ...welcomeCommands, ...farewellCommands, ...communityCommands];
+export const guildRegistrationCommands = [...commands, ...changelogCommands, ...proCommands];
