@@ -27,7 +27,7 @@ Jeśli włączysz statystyki statusu członków, w Discord Developer Portal → 
 - **Statystyki:** `/statystyki` pokazuje liczbę członków, kanałów, podania i obieg monet.
 - **Ekonomia:** `/ekonomia-portfel`, `/ekonomia-daily` (100 StrefaCoins co 24 godziny), `/ekonomia-praca` (15–60 monet co godzinę), `/ekonomia-przelej` i `/ekonomia-ranking`.
 - **Auto kanały:** `/auto-kanaly-ustaw` ustawia kanał głosowy „dołącz, aby utworzyć pokój”, kategorię i szablon `{name}`. Puste pokoje utworzone przez bota są usuwane. Bot potrzebuje `Manage Channels` i `Move Members`.
-- **Moderacja:** `/moderacja-timeout`, `/moderacja-kick`, `/moderacja-ban`, `/moderacja-ostrzegaj`, `/moderacja-ostrzezenia` oraz `/moderacja-slowmode`.
+- **Moderacja:** `/moderacja-timeout`, `/moderacja-kick`, `/moderacja-ban`, `/moderacja-ostrzegaj`, `/moderacja-ostrzezenia` oraz `/moderacja-slowmode`. Krótkie komendy `/mute` i `/unmute` (Wyciszanie członków) oraz `/ban` i `/unban` (Banowanie członków) używają tych samych sprawdzeń i logów.
 - **Auto Mod:** `/auto-mod-fraza operacja:Dodaj|Usuń fraza:...` zarządza natywną regułą Discorda blokującą wskazane słowa. `/auto-mod-lista` pokazuje jej stan. Wymagane są uprawnienia do konfiguracji Auto Moderation.
 - **Logi:** `/logi-ustaw kanal:#kanał` wybiera kanał logów. Bot zapisuje działania moderacyjne, ticketów, weryfikacji, Auto Mod i zmiany kanałów; treści usuniętych wiadomości nie są kopiowane.
 - **Moderowane kanały:** `/moderowane-kanaly` pokazuje slowmode i blokady pisania; slowmode ustawisz przez `/moderacja-slowmode`.

@@ -1,6 +1,16 @@
 /** Jedno źródło wpisów o zmianach bota i strony. Daty pochodzą z historii gita. */
 export const changelogReleases = [
   {
+    id: '2026.12.17-moderacja',
+    version: '2026.12.17',
+    date: '2026-12-17',
+    zmienione: [],
+    dodane: [
+      'Komendy /mute, /unmute, /ban i /unban. Wyciszenie i ban działają jak dotychczasowe komendy moderacji i trafiają do logów.',
+    ],
+    usuniete: [],
+  },
+  {
     id: '2026.11.20-ranking',
     version: '2026.11.20',
     date: '2026-11-20',
