@@ -14,7 +14,7 @@ Bot Discord oparty na discord.js: rekrutacja, statystyki, ekonomia, auto kanały
    npm start
    ```
 
-   `npm run deploy` jest wymagane po dodaniu nowych komend. Zachowuje dotychczasowe komendy serwerowe, a `/ticket` i `/embed` rejestruje globalnie, aby działały na serwerach, do których dodasz bota.
+   `npm run deploy` jest wymagane po dodaniu nowych komend. Zachowuje dotychczasowe komendy serwerowe, a `/ticket` i `/embed` rejestruje globalnie, aby działały na serwerach, do których dodasz bota. Start bota nadpisuje komendy globalne zbiorczo i zostawia istniejącą komendę wejścia Activity (`type: 4`), żeby włączone Activities nie kończyły rejestracji błędem `50240`.
 4. Jako administracja wykonaj `/rekrutacja-panel` na wybranym kanale.
 5. Po aktualizacji ze starszej wersji opublikuj **nowy panel** `/rekrutacja-panel`, aby gracze zobaczyli tekst o 15 pytaniach. Stare panele z działającym przyciskiem uruchomią również nowy 3-etapowy proces.
 
@@ -293,7 +293,9 @@ W `/przebuduj-serwer` (także `/rozbuduj-serwer` i `/serwer-przebuduj`) wybierz 
 
 Każdy wariant dodaje własne role bez automatycznego przypisywania ich członkom. Istniejące elementy o pasujących nazwach są używane ponownie, a pozostałe kanały i role pozostają. Zmiana wariantu uzupełnia serwer; nie usuwa poprzedniego układu. Kategorie administracji i logów są prywatne. Konfiguracja modułów bota pozostaje bez zmian.
 
-Przykład: `/przebuduj-serwer wariant:Gamingowy` albo `/przebuduj-serwer wariant:Obecny styl serwera`. Cały układ może uruchomić właściciel serwera.
+Przykład: `/przebuduj-serwer wariant:Gamingowy` albo `/przebuduj-serwer wariant:Obecny styl serwera`. Cały układ może uruchomić właściciel serwera. Te same 20 wariantów są opisane w panelu, w sekcji „Serwer i kanały”.
+
+Na każdym serwerze bot tworzy prywatny kanał `informacja-bot`. Uprawnienia dostają tylko role obecne na tym serwerze (w tym role z uprawnieniem Administrator) oraz sam bot. Rola `STAFF_ROLE_ID` z głównego serwera nie jest kopiowana na obce serwery, bo Discord odrzuca wtedy nieznany identyfikator.
 
 ### Karta poziomu
 

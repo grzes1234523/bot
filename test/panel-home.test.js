@@ -60,6 +60,14 @@ test('z centrum dowodzenia da się dojść do istniejących modułów i listy ka
   assert.match(control, /id="ccPicker"/);
   assert.match(control, /id="ccGuildLabel"/);
   assert.match(control, /id="ccSwitchServer" href="\/wybor-serwera"[^>]*>Zmień serwer/);
+  assert.match(control, /\/przebuduj-serwer/);
+  assert.match(control, /\/rozbuduj-serwer/);
+  assert.match(control, /\/serwer-przebuduj/);
+  assert.match(control, /20 wariantów/);
+  for (const name of ['Prosty i czytelny', 'Gamingowy', 'Rozbudowana społeczność', 'Strefa z wydarzeniami', 'Obecny styl serwera', 'Minecraft / BoxPvP', 'Survival / SMP', 'Anarchia', 'E-sport i Turnieje', 'Streamer / YouTube', 'Roleplay', 'Klan / Gildia', 'Ekonomia i Handel', '4Fun i Mini-gry', 'Muzyka i Chill', 'Technologia i Programowanie', 'Anime i Popkultura', 'Społeczność VIP / Premium', 'Nocny / Estetyczny', 'Mega All-in-One']) {
+    assert.match(control, new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  }
+  assert.match(control, /niczego nie usuwają/);
   assert.match(html, /location\.hash='#server-control';location\.reload\(\)/);
 });
 

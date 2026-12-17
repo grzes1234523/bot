@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, MessageFlags, ModalBuilder, PermissionFlagsBits as P, SlashCommandBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 import { serverLayout, layoutCount, applyLayoutSettings } from './server-layout.js';
 import { guildStore } from './guild-store.js';
+import { memberOverwrite, roleOverwrite } from './permission-overwrites.js';
 
 export const rebuildCommands = [new SlashCommandBuilder().setName('serwer-przebuduj').setDescription('Przebudowa kanałów; potwierdzenie USUN ID_SERWERA uruchamia ją od razu.').setDMPermission(false).setDefaultMemberPermissions(P.Administrator)
   .addStringOption(o=>o.setName('tryb').setDescription('Bez potwierdzenia pokazuje podgląd.').addChoices({name:'Podgląd nowego układu',value:'preview'},{name:'Status ostatniej przebudowy',value:'status'},{name:'Anuluj lub zatrzymaj',value:'cancel'}))
@@ -41,10 +42,10 @@ export function createServerRebuildSystem({client,featureStore,cfg,now=Date.now}
   function overwrites(guild,staff,{private:isPrivate=false,readOnly=false,counter=false,type}={}) {
     const allow=[P.ViewChannel,P.SendMessages,P.ReadMessageHistory,P.EmbedLinks,P.AttachFiles,P.Connect,P.Speak];
     return [
-      {id:guild.id,allow:isPrivate?[]:[P.ViewChannel,P.ReadMessageHistory,P.EmbedLinks,P.AttachFiles,...(!readOnly&&!counter?[P.SendMessages]:[]),...(type===ChannelType.GuildVoice&&!counter?[P.Connect,P.Speak]:[])],deny:[...(isPrivate?[P.ViewChannel]:[]),...(readOnly||counter?[P.SendMessages]:[]),...(counter?[P.Connect]:[])]},
-      {id:client.user.id,allow:[...allow,P.ManageChannels,P.ManageMessages]},
-      {id:guild.ownerId,allow},
-      ...staff.filter(id=>id!==guild.ownerId&&id!==client.user.id).map(id=>({id,allow})),
+      roleOverwrite(guild.id,{allow:isPrivate?[]:[P.ViewChannel,P.ReadMessageHistory,P.EmbedLinks,P.AttachFiles,...(!readOnly&&!counter?[P.SendMessages]:[]),...(type===ChannelType.GuildVoice&&!counter?[P.Connect,P.Speak]:[])],deny:[...(isPrivate?[P.ViewChannel]:[]),...(readOnly||counter?[P.SendMessages]:[]),...(counter?[P.Connect]:[])]}),
+      memberOverwrite(client.user.id,{allow:[...allow,P.ManageChannels,P.ManageMessages]}),
+      memberOverwrite(guild.ownerId,{allow}),
+      ...staff.filter(id=>id!==guild.ownerId&&id!==client.user.id).map(id=>roleOverwrite(id,{allow})),
     ];
   }
   async function command(i) {

@@ -1,6 +1,19 @@
 /** Jedno źródło wpisów o zmianach bota i strony. Daty pochodzą z historii gita. */
 export const changelogReleases = [
   {
+    id: '2026.12.17-uprawnienia',
+    version: '2026.12.17-uprawnienia',
+    date: '2026-12-17',
+    zmienione: [
+      'Kanał informacja-bot powstaje także wtedy, gdy rola obsługi z innego serwera nie jest w pamięci Discorda.',
+      'Globalna rejestracja komend zachowuje komendę wejścia Activity i nie przerywa startu błędem 50240.',
+    ],
+    dodane: [
+      'Panel serwera wymienia 20 wariantów /przebuduj-serwer, od prostego układu po Mega All-in-One.',
+    ],
+    usuniete: [],
+  },
+  {
     id: '2026.12.17-warianty',
     version: '2026.12.17',
     date: '2026-12-17',

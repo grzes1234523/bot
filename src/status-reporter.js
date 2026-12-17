@@ -1,4 +1,5 @@
 import { ChannelType, EmbedBuilder, PermissionFlagsBits } from 'discord.js';
+import { everyoneRoleId, loadGuildRoles, memberOverwrite, roleIsOnGuild, roleOverwrite } from './permission-overwrites.js';
 
 const CHANNEL_NAME = 'status-bota';
 const REPORT_TIMEOUT_MS = 3000;
@@ -95,12 +96,15 @@ export class BotStatusReporter {
         }
         if (!channel) {
           if (!me.permissions.has(PermissionFlagsBits.ManageChannels)) throw new Error('Do utworzenia status-bota bot potrzebuje uprawnienia Zarządzanie kanałami.');
+          const { roles, known } = await loadGuildRoles(guild);
+          const everyoneId = everyoneRoleId(guild);
           const overwrites = [
-            { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
-            { id: me.id, allow: [...WRITE_PERMISSIONS, PermissionFlagsBits.ReadMessageHistory] },
+            roleOverwrite(everyoneId, { deny: [PermissionFlagsBits.ViewChannel] }),
+            memberOverwrite(me.id, { allow: [...WRITE_PERMISSIONS, PermissionFlagsBits.ReadMessageHistory] }),
           ];
-          if (this.#cfg.staffRoleId && this.#cfg.staffRoleId !== guild.roles.everyone.id) {
-            overwrites.push({ id: this.#cfg.staffRoleId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] });
+          const staffRoleId = this.#cfg.staffRoleId;
+          if (staffRoleId && staffRoleId !== everyoneId && (!known || roleIsOnGuild(guild, staffRoleId, roles))) {
+            overwrites.push(roleOverwrite(staffRoleId, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] }));
           }
           channel = await guild.channels.create({
             name: CHANNEL_NAME, type: ChannelType.GuildText,
@@ -120,7 +124,7 @@ export class BotStatusReporter {
 
   #isPrivate(channel, guild) {
     const overwrites = channel.permissionOverwrites?.cache;
-    const everyone = overwrites?.get(guild.roles.everyone.id);
+    const everyone = overwrites?.get(everyoneRoleId(guild));
     if (!everyone?.deny.has(PermissionFlagsBits.ViewChannel) || everyone.allow.has(PermissionFlagsBits.ViewChannel)) return false;
     const allowed = new Set([this.#client.user?.id, this.#cfg.staffRoleId]);
     return [...overwrites.values()].every(overwrite => !overwrite.allow.has(PermissionFlagsBits.ViewChannel) || allowed.has(overwrite.id));

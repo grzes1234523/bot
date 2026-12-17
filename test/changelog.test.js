@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { ChannelType, PermissionFlagsBits } from 'discord.js';
+import { ChannelType, OverwriteType, PermissionFlagsBits, PermissionOverwrites } from 'discord.js';
 import { loadReleases, parseRelease } from '../src/changelog-releases.js';
 import { CHANGELOG_CHANNEL_NAME, changelogEmbed, ensureChangelogChannel, publishGuildChangelog } from '../src/changelog.js';
 
@@ -148,6 +148,28 @@ test('główny serwer publikuje na CHANGELOG_CHANNEL_ID i pokazuje go tylko admi
   assert.deepEqual(second.posted, []);
   assert.equal(sent.length, loadReleases().length);
   assert.equal(store.snapshot().changelogPosts[guild.id].channelId, channel.id);
+});
+
+test('rola staff z innego serwera i niezacacheowany bot nie blokują kanału informacji', async () => {
+  const logs = [];
+  const fresh = guildFixture();
+  fresh.guild.roles.everyone = null;
+  fresh.guild.roles.cache = new Map();
+  fresh.guild.members.me = null;
+  fresh.guild.members.fetchMe = async () => fresh.me;
+  const channel = await ensureChangelogChannel(fresh.guild, { log: message => logs.push(message), staffRoleId: '1583222255192903682' });
+  assert.equal(channel.name, CHANGELOG_CHANNEL_NAME);
+  assert.equal(logs.length, 0);
+  assert.deepEqual(fresh.created[0].permissionOverwrites.map(item => item.id), [fresh.guild.id, fresh.me.id]);
+  assert.equal(fresh.created[0].permissionOverwrites[0].type, OverwriteType.Role);
+  assert.equal(fresh.created[0].permissionOverwrites[1].type, OverwriteType.Member);
+  const blind = { roles: { resolve: () => null }, client: { users: { resolve: () => null } } };
+  for (const overwrite of fresh.created[0].permissionOverwrites) {
+    const raw = PermissionOverwrites.resolve(overwrite, blind);
+    assert.equal(raw.id, overwrite.id);
+    assert.equal(Number(raw.type), overwrite.type);
+  }
+  assert.throws(() => PermissionOverwrites.resolve({ id: fresh.me.id, allow: [PermissionFlagsBits.ViewChannel] }, blind));
 });
 
 test('bez ID kanału na obcym serwerze nadal powstaje informacja-bot', async () => {

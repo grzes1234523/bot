@@ -1,5 +1,6 @@
 import { ChannelType, MessageFlags, PermissionFlagsBits as P, SlashCommandBuilder } from 'discord.js';
 import { serverPresets, presetChoices } from './server-presets.js';
+import { memberOverwrite, roleOverwrite } from './permission-overwrites.js';
 
 const fullCommand=name=>new SlashCommandBuilder().setName(name).setDescription('Dodaje brakujące kanały, kategorie i role całego serwera. NICZEGO NIE USUWA.').setDMPermission(false).setDefaultMemberPermissions(P.Administrator).addStringOption(o=>o.setName('wariant').setDescription(`Wybierz układ 1-${presetChoices.length}; domyślnie 3. Rozbudowana społeczność`).addChoices(...presetChoices));
 export const serverBuilderCommands=[
@@ -62,7 +63,7 @@ export function createServerBuilderSystem({client}) {
         const presetRoles=preset.roles.map(name=>layoutRoles.find(r=>r.name===name)??{name,color:0x8b5cf6});
         const staff=[];for(const role of presetRoles){const created=await ensureRole(role);if(/Administrator|Moderator/.test(role.name))staff.push(created.id);}
         for(const category of preset.categories){
-          const privatePermissions=[{id:i.guild.id,deny:[P.ViewChannel]},{id:client.user.id,allow:[P.ViewChannel,P.SendMessages,P.ReadMessageHistory,P.EmbedLinks,P.AttachFiles,P.ManageChannels]},...staff.map(id=>({id,allow:[P.ViewChannel,P.SendMessages,P.ReadMessageHistory]}))];
+          const privatePermissions=[roleOverwrite(i.guild.id,{deny:[P.ViewChannel]}),memberOverwrite(client.user.id,{allow:[P.ViewChannel,P.SendMessages,P.ReadMessageHistory,P.EmbedLinks,P.AttachFiles,P.ManageChannels]}),...staff.map(id=>roleOverwrite(id,{allow:[P.ViewChannel,P.SendMessages,P.ReadMessageHistory]}))];
           const parent=await ensureCategory(category.name,category.private?privatePermissions:undefined);
           if(!parent.permissionsFor(bot)?.has([P.ViewChannel,P.ManageChannels]))throw new Error(`Bot nie ma dostępu do kategorii ${parent.name}. Istniejących uprawnień nie zmieniono.`);
           for(const channel of category.channels){
@@ -73,7 +74,7 @@ export function createServerBuilderSystem({client}) {
               const inherited=[...(parent.permissionOverwrites?.cache?.values()??[])].filter(o=>o.id!==i.guild.id&&o.id!==client.user.id).map(o=>({id:o.id,type:o.type,allow:o.allow.bitfield,deny:o.deny.bitfield}));
               const everyone=parent.permissionOverwrites?.cache?.get(i.guild.id);
               const deny=(everyone?.deny?.bitfield??0n)|P.SendMessages|(channel.counter?P.Connect:0n);
-              overwrites=[...inherited,{id:i.guild.id,allow:(everyone?.allow?.bitfield??0n)&~deny,deny},{id:client.user.id,allow:[P.ViewChannel,P.SendMessages,P.ReadMessageHistory,P.EmbedLinks,P.AttachFiles]}];
+              overwrites=[...inherited,roleOverwrite(i.guild.id,{allow:(everyone?.allow?.bitfield??0n)&~deny,deny}),memberOverwrite(client.user.id,{allow:[P.ViewChannel,P.SendMessages,P.ReadMessageHistory,P.EmbedLinks,P.AttachFiles]})];
             }
             await ensureChannel(channel,parent,overwrites);
           }

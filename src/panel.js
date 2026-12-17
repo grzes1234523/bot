@@ -7,6 +7,7 @@ import { startPanelServer } from './panel-server.js';
 import { ApplicationStore } from './store.js';
 import { FeatureStore } from './feature-store.js';
 import { closeDatabase } from './database.js';
+import { sanitizeDiagnostic } from './status-reporter.js';
 import path from 'node:path';
 
 const cfg = readConfig();
@@ -38,4 +39,4 @@ async function shutdown() {
 }
 process.once('SIGINT', () => { void shutdown().catch(error => console.error('Błąd zamykania panelu:', error)); });
 process.once('SIGTERM', () => { void shutdown().catch(error => console.error('Błąd zamykania panelu:', error)); });
-process.on('unhandledRejection', error => console.error('Nieobsłużona obietnica panelu:', error));
+process.on('unhandledRejection', error => console.error('Nieobsłużona obietnica panelu:', sanitizeDiagnostic(error)));
