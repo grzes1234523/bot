@@ -658,21 +658,6 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
         queueVoiceLog(newState.guild, member.id, `🔇 Opuścił kanał głosowy: <#${from.id}>`, true);
       } else if (from && to && from.id !== to.id) {
         queueVoiceLog(newState.guild, member.id, `🔀 Przeniósł się z <#${from.id}> do <#${to.id}>`);
-      } else if (from && to && from.id === to.id) {
-        const fields = [
-          ['selfMute', 'Mikrofon użytkownika', value => value ? 'wyciszony' : 'aktywny'],
-          ['serverMute', 'Wyciszenie przez serwer', value => value ? 'włączone' : 'wyłączone'],
-          ['selfDeaf', 'Słuchawki użytkownika', value => value ? 'wyciszone' : 'aktywne'],
-          ['serverDeaf', 'Ogłuszenie przez serwer', value => value ? 'włączone' : 'wyłączone'],
-          ['selfVideo', 'Kamera', value => value ? 'włączona' : 'wyłączona'],
-          ['streaming', 'Transmisja ekranu', value => value ? 'włączona' : 'wyłączona'],
-          ['suppress', 'Głos na scenie', value => value ? 'wyciszony przez scenę' : 'można mówić'],
-        ];
-        const changes = fields.filter(([key]) => oldState[key] !== newState[key])
-          .map(([key, label, describe]) => `• ${label}: ${describe(oldState[key])} → ${describe(newState[key])}`);
-        if (changes.length) {
-          queueVoiceLog(newState.guild, member.id, `🎚️ Zmienił status na <#${to.id}>:\n${changes.join('\n')}`);
-        }
       }
     }
     if (newState.channelId === settings.joinChannelId && oldState.channelId !== settings.joinChannelId) {

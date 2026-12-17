@@ -1,5 +1,5 @@
 import { ChannelType, PermissionFlagsBits } from 'discord.js';
-export const logEvents = { voice: 'Kanały i statusy głosowe', messages: 'Usunięte wiadomości', channels: 'Tworzenie i usuwanie kanałów', members: 'Dołączenia i odejścia członków', automod: 'Auto Mod', moderation: 'Moderacja i pozostałe zdarzenia modułów' };
+export const logEvents = { voice: 'Wejścia, wyjścia i przeniesienia głosowe', messages: 'Usunięte wiadomości', channels: 'Tworzenie i usuwanie kanałów', members: 'Dołączenia i odejścia członków', automod: 'Auto Mod', moderation: 'Moderacja i pozostałe zdarzenia modułów' };
 export const logSettings = state => ({ enabled: true, categoryId: null, ...(state.logging ?? {}), events: { ...Object.fromEntries(Object.keys(logEvents).map(key => [key,true])), ...(state.logging?.events ?? {}) }, eventChannels: { ...Object.fromEntries(Object.keys(logEvents).map(key => [key,null])), ...(state.logging?.eventChannels ?? {}) } });
 export async function saveLogSettings({ guild, featureStore, body }) {
   if (!body || typeof body.enabled !== 'boolean' || !body.events || Object.keys(logEvents).some(key => typeof body.events[key] !== 'boolean')) throw new Error('Sprawdź przełączniki logów.');
