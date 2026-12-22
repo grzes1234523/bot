@@ -14,7 +14,7 @@ Bot Discord oparty na discord.js: rekrutacja, statystyki, ekonomia, auto kanały
    npm start
    ```
 
-   `npm run deploy` jest wymagane po dodaniu nowych komend. Zachowuje dotychczasowe komendy serwerowe, a `/ticket` i `/embed` rejestruje globalnie, aby działały na serwerach, do których dodasz bota. Start bota nadpisuje komendy globalne zbiorczo i zostawia istniejącą komendę wejścia Activity (`type: 4`), żeby włączone Activities nie kończyły rejestracji błędem `50240`.
+   `npm run deploy` jest wymagane po dodaniu nowych komend. Wszystkie komendy slash, w tym `/ticket`, `/ticket-admin` i `/embed`, rejestrują się na serwerze, więc zmiana jest widoczna od razu po restarcie. Start bota i ręczny deploy czyszczą przestarzałe komendy globalne i zostawiają istniejącą komendę wejścia Activity (`type: 4`), żeby włączone Activities nie kończyły rejestracji błędem `50240`. Każdy payload slash wysyła `default_member_permissions: null`, aby Discord zdjął stare bramki uprawnień.
 4. Jako administracja wykonaj `/rekrutacja-panel` na wybranym kanale.
 5. Po aktualizacji ze starszej wersji opublikuj **nowy panel** `/rekrutacja-panel`, aby gracze zobaczyli tekst o 15 pytaniach. Stare panele z działającym przyciskiem uruchomią również nowy 3-etapowy proces.
 
@@ -229,8 +229,8 @@ Komendy `/level [uzytkownik]`, `/ranking` i administracyjna `/poziomy-ustaw wlac
 
 ## Kilka serwerów Discord
 
-- Link `/invite` w panelu oraz komenda `/zapros` pozwalają dodać bota do kolejnego serwera. Zaproszenie prosi o uprawnienia używane przez moduły, bez uprawnienia Administrator.
-- Przy dołączeniu i po restarcie bot rejestruje komendy serwera. Każdy serwer ma własną instancję obsługi XP, formularzy, powitań i logów. Tickety i embedy nadal identyfikują dane przez `guildId`.
+- Link `/invite` w panelu oraz komenda `/zapros` pozwalają dodać albo ponownie autoryzować bota. `/zapros` dokłada `guild_id` bieżącego serwera i żąda uprawnienia Administrator (`permissions=8`).
+- Przy dołączeniu i po restarcie bot rejestruje wszystkie komendy slash na serwerze i czyści zduplikowane komendy globalne. Każdy serwer ma własną instancję obsługi XP, formularzy, powitań i logów. Tickety i embedy nadal identyfikują dane przez `guildId`.
 - Nowe moduły serwerów zapisują się w `features.serverModules[ID]`. Główny serwer korzysta ze starych pól bez kopiowania ani kasowania danych. Poziomy, powitania i pomysły zachowują dotychczasowe mapy `guilds`.
 - Podania głównego serwera pozostają w dokumencie `applications`; inne serwery zapisują je w `applications:ID` i osobnych plikach `data/servers/ID/applications.json` przy pracy bez PostgreSQL. Nie należy udostępniać katalogu danych przez WWW.
 - Na nowym serwerze użyj `/rekrutacja-ustaw kanal:... rola:...` (opcjonalnie `obsluga` i `logi`), następnie `/rekrutacja-panel`. Formularze i potwierdzenia usuwania są oddzielne dla każdego serwera.

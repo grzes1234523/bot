@@ -38,15 +38,21 @@ export class BotStatusReporter {
   #errors = new Map();
   #recentErrors = [];
   #getChannelId;
+  #clearConnectionError;
 
-  constructor({ client, cfg, now = () => Date.now(), getChannelId }) {
+  constructor({ client, cfg, now = () => Date.now(), getChannelId, clearConnectionError }) {
     this.#client = client;
     this.#cfg = cfg;
     this.#now = now;
     this.#getChannelId = getChannelId;
+    this.#clearConnectionError = clearConnectionError;
   }
 
-  online() {
+  async online() {
+    try { await this.#clearConnectionError?.(); }
+    catch (error) {
+      console.warn('Nie udało się wyczyścić poprzedniego błędu połączenia:', sanitizeDiagnostic(error, [this.#cfg.token]));
+    }
     const name = this.#client.user?.tag || this.#client.user?.username || 'Bot';
     return this.#publish('🟢 BOT ONLINE', `${name} jest połączony z Discordem i gotowy do pracy.`, 0x2ecc71);
   }

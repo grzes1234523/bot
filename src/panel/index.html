@@ -208,7 +208,8 @@ body:has(#module-tlo-karty:target) #module-poziomy{display:block!important}
       if(state==='online'){setStatus('Bot jest online. Panel ma połączenie z serwerem Discord.','good');return;}
       const seen=session.botLastSeen?` Ostatni sygnał: ${new Date(session.botLastSeen).toLocaleString('pl-PL')}.`:'';
       const messages={offline:'Bot jest wyłączony lub ponownie łączy się z Discordem.',stale:'Brak aktualnego sygnału od bota.'+seen,unknown:'Panel nie otrzymał jeszcze sygnału od bota. Sprawdź, czy obie usługi używają wspólnej bazy i tych samych danych aplikacji Discord.',unavailable:'Nie można teraz odczytać stanu bota ze wspólnej bazy.',configuration_mismatch:'Panel i bot mają różne ustawienia aplikacji Discord.'};
-      setStatus(messages[state]||messages.unknown,state==='unknown'?'':'bad');
+      const staleError=session.lastError?` ${session.lastError}`:'';
+      setStatus((messages[state]||messages.unknown)+staleError,state==='unknown'?'':'bad');
     }
     async function loadGuildPicker(force=false){
       const response=await fetch('/api/guilds'+(force?'?refresh=1':''),{credentials:'same-origin'});const data=await response.json();
@@ -244,6 +245,10 @@ body:has(#module-tlo-karty:target) #module-poziomy{display:block!important}
         const session=await response.json();
         if(!session.canManage){setStatus('Konto nie ma uprawnienia Zarządzanie serwerem.','bad');return;}
         showConnectionStatus(session);
+        if((session.botStatus??(session.botReady===true?'online':''))==='online'){
+          const notice=$('moduleLoadNotice').textContent||'';
+          if(/503|połączen|Discord|wspólnej bazy|Nie można/i.test(notice)){$('moduleLoadNotice').textContent='';loadedPanelModules.delete(panelRoute());void loadVisibleModule();}
+        }
         if(location.hash==='#module-statystyki')await Promise.all([loadRecruitment(),loadStatistics()]).catch(error=>{$('statisticsUpdated').textContent=error.message;});
       }catch(error){setStatus(error.message||'Nie można odświeżyć danych panelu.','bad');}
       finally{liveRefreshInProgress=false;}

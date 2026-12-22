@@ -269,6 +269,26 @@ test('panel HTTP odczytuje online, offline i wygasły heartbeat osobnego workera
   session = await (await panel.request('/api/session', cookie)).json();
   assert.equal(session.botReady, true);
   assert.equal(session.botStatus, 'online');
+  assert.equal(session.lastError, null);
+});
+
+test('panel nie pokazuje starego 503, gdy worker jest online', async t => {
+  const shared = sharedWorkerStorage();
+  const writer = shared.instance();
+  await writer.publish({ ready: false, botId: clientId, lastError: '503 Service Unavailable z poprzedniego dnia' });
+  const panel = await fixture(t, { mode: 'rest', getWorkerStatus: () => shared.instance().read() });
+  const cookie = await panel.authenticate();
+  let session = await (await panel.request('/api/session', cookie)).json();
+  assert.equal(session.botStatus, 'offline');
+  assert.match(session.lastError, /503/);
+  await writer.publish({ ready: true, botId: clientId });
+  session = await (await panel.request('/api/session', cookie)).json();
+  assert.equal(session.botReady, true);
+  assert.equal(session.botStatus, 'online');
+  assert.equal(session.lastError, null);
+  const health = await (await panel.request('/health')).json();
+  assert.equal(health.botStatus, 'online');
+  assert.equal(health.lastError, null);
 });
 
 for (const scope of [{ guildId: 'another-guild' }, { clientId: 'another-client' }]) {

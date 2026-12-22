@@ -66,6 +66,15 @@ test('formularze rekrutacji tego samego użytkownika nie przechodzą pomiędzy s
   await f.runtimes.get(second).recruitment.button({ ...interaction(second), customId: `recruitment:form-next:2:${token}` });
   assert.equal(modals.length, 1); assert.match(replies[0], /wygasł/);
 });
+test('/zapros dokłada guild_id bieżącego serwera i permissions=8', async () => {
+  const { createFeatureHandlers } = await import('../src/features.js');
+  const replies = [];
+  const handlers = createFeatureHandlers({ client: {}, cfg: { guildId: main, clientId: '123456789012345678' }, featureStore: { snapshot: () => ({ autoChannels: { createdIds: [] } }), update: async () => {} } });
+  await handlers.command({ commandName: 'zapros', guildId: second, reply: async payload => replies.push(payload.content) });
+  const link = new URL(replies[0].split(' ').at(-1));
+  assert.equal(link.searchParams.get('guild_id'), second);
+  assert.equal(link.searchParams.get('permissions'), '8');
+});
 test('zaproszenie żąda Administratora, scope komend i wybranego serwera', () => {
   const link = new URL(botInvite('123456789012345678', second));
   assert.equal(link.searchParams.get('guild_id'), second); assert.equal(link.searchParams.get('scope'), 'bot applications.commands');

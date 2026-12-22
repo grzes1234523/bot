@@ -17,6 +17,21 @@ export const serverBuilderCommands=[
     .addStringOption(o=>o.setName('kolor').setDescription('Kolor HEX, np. #8B5CF6').setMaxLength(7)),
 ];
 const normalize=name=>name.normalize('NFKD').replace(/\p{M}/gu,'').toLocaleLowerCase('pl').replace(/[^\p{L}\p{N}]/gu,'');
+const moderatorPermissions=[P.KickMembers,P.BanMembers,P.ModerateMembers,P.ManageMessages,P.MuteMembers,P.DeafenMembers,P.MoveMembers,P.ManageNicknames,P.ViewAuditLog];
+export function presetRolePermissions(name){
+  const key=normalize(name).replace(/ł/g,'l');
+  if(key.includes('wlasciciel')||key.includes('administrator'))return [P.Administrator];
+  if(key.includes('moderator')||key.includes('pomocnik'))return [...moderatorPermissions];
+  return [];
+}
+export function isStaffRoleName(name){
+  return presetRolePermissions(name).length>0;
+}
+function grantablePermissions(bot,wanted){
+  if(!wanted.length)return [];
+  if(bot?.permissions?.has?.(P.Administrator))return wanted;
+  return wanted.filter(permission=>permission!==P.Administrator&&bot?.permissions?.has?.(permission));
+}
 export const layoutRoles=[
   {name:'👑 Właściciel',color:0xf1c40f},{name:'🛡️ Administrator',color:0xe74c3c},{name:'🛡️ Moderator',color:0x3498db},
   {name:'⭐ VIP',color:0xf39c12},{name:'🎮 Gracz',color:0x2ecc71},{name:'👤 Gość',color:0x95a5a6},
@@ -43,7 +58,16 @@ export function createServerBuilderSystem({client}) {
       const ensureRole=async definition=>{
         const existing=roles.find(role=>role.id!==i.guild.id&&!role.managed&&normalize(role.name)===normalize(definition.name));
         if(existing){reused++;return existing;}
-        const role=await i.guild.roles.create({name:definition.name,color:definition.color,permissions:[],mentionable:false,reason});roles.set(role.id,role);addedRoles++;return role;
+        const wanted=presetRolePermissions(definition.name);
+        const granted=grantablePermissions(bot,wanted);
+        let role;
+        try{
+          role=await i.guild.roles.create({name:definition.name,color:definition.color,permissions:granted,mentionable:false,reason});
+        }catch(error){
+          if(!granted.length)throw error;
+          role=await i.guild.roles.create({name:definition.name,color:definition.color,permissions:[],mentionable:false,reason});
+        }
+        roles.set(role.id,role);addedRoles++;return role;
       };
       const ensureCategory=async(name,permissionOverwrites)=>{
         const existing=channels.find(c=>c?.type===ChannelType.GuildCategory&&normalize(c.name)===normalize(name));
@@ -62,7 +86,7 @@ export function createServerBuilderSystem({client}) {
         const preset=serverPresets[i.options.getString('wariant')??'spolecznosc'];
         if(!preset)throw new Error(`Wybierz jeden z ${presetChoices.length} dostępnych wariantów.`);
         const presetRoles=preset.roles.map(name=>layoutRoles.find(r=>r.name===name)??{name,color:0x8b5cf6});
-        const staff=[];for(const role of presetRoles){const created=await ensureRole(role);if(/Administrator|Moderator/.test(role.name))staff.push(created.id);}
+        const staff=[];for(const role of presetRoles){const created=await ensureRole(role);if(isStaffRoleName(role.name))staff.push(created.id);}
         for(const category of preset.categories){
           const privatePermissions=[roleOverwrite(i.guild.id,{deny:[P.ViewChannel]}),memberOverwrite(client.user.id,{allow:[P.ViewChannel,P.SendMessages,P.ReadMessageHistory,P.EmbedLinks,P.AttachFiles,P.ManageChannels]}),...staff.map(id=>roleOverwrite(id,{allow:[P.ViewChannel,P.SendMessages,P.ReadMessageHistory]}))];
           const parent=await ensureCategory(category.name,category.private?privatePermissions:undefined);
@@ -92,7 +116,7 @@ export function createServerBuilderSystem({client}) {
           await ensureChannel({name,type:i.options.getString('typ')==='voice'?ChannelType.GuildVoice:ChannelType.GuildText},parent);
         }
       }
-      return i.editReply({content:`${full?'Układ: **'+serverPresets[i.options.getString('wariant')??'spolecznosc'].name+'**\n':''}✅ Dodano: **${addedCategories} kategorii, ${addedChannels} kanałów, ${addedRoles} ról**. Już istniejące: ${reused}. Niczego nie usunięto ani nie przeniesiono. Role nie zostały nadane użytkownikom. Nowe role nie mają globalnych uprawnień Administratora ani moderacji; możesz je ustawić w Discordzie.`,allowedMentions:{parse:[]}});
+      return i.editReply({content:`${full?'Układ: **'+serverPresets[i.options.getString('wariant')??'spolecznosc'].name+'**\n':''}✅ Dodano: **${addedCategories} kategorii, ${addedChannels} kanałów, ${addedRoles} ról**. Już istniejące: ${reused}. Niczego nie usunięto ani nie przeniesiono. Role nie zostały nadane użytkownikom. Role właściciela i administratora dostają Administrator, role moderatora dostają uprawnienia moderacji, a role zwykłe i ozdobne pozostają bez uprawnień. Jeśli bot nie ma któregoś uprawnienia, tworzy rolę bez niego i nie przerywa rozbudowy.`,allowedMentions:{parse:[]}});
     }catch(error){return i.editReply({content:`Dodawanie zatrzymane: ${error.message}\nDodano dotąd: ${addedCategories} kategorii, ${addedChannels} kanałów, ${addedRoles} ról. Niczego nie usunięto.`,allowedMentions:{parse:[]}});}
     finally{busy.delete(i.guildId);}
   }
