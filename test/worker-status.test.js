@@ -35,14 +35,14 @@ test('samodzielny panel odczytuje stan online innego procesu ze wspólnego dokum
   const f = fixture();
   const writer = f.worker();
   const panel = f.worker();
-  assert.deepEqual(await panel.read(), { botReady: null, botStatus: 'unknown', botLastSeen: null });
+  assert.deepEqual(await panel.read(), { botReady: null, botStatus: 'unknown', botLastSeen: null, lastError: null });
   assert.equal(await writer.publish({ ready: true, botId: CLIENT_ID }), true);
   const record = f.documents.get(KEY);
   assert.equal(record.guildId, GUILD_ID);
   assert.equal(record.clientId, CLIENT_ID);
   assert.equal(record.botId, CLIENT_ID);
   assert.match(record.instanceId, /^[\da-f-]{36}$/);
-  assert.deepEqual(await panel.read(), { botReady: true, botStatus: 'online', botLastSeen: f.iso() });
+  assert.deepEqual(await panel.read(), { botReady: true, botStatus: 'online', botLastSeen: f.iso(), lastError: null });
   assert.deepEqual(f.updates, [KEY]);
 });
 
@@ -55,9 +55,9 @@ test('heartbeat ma 45 sekund ważności i znów działa po odświeżeniu', async
   f.advance(44_999);
   assert.equal((await panel.read()).botStatus, 'online');
   f.advance(1);
-  assert.deepEqual(await panel.read(), { botReady: false, botStatus: 'stale', botLastSeen: previous });
+  assert.deepEqual(await panel.read(), { botReady: false, botStatus: 'stale', botLastSeen: previous, lastError: null });
   await writer.publish({ ready: true, botId: CLIENT_ID });
-  assert.deepEqual(await panel.read(), { botReady: true, botStatus: 'online', botLastSeen: f.iso() });
+  assert.deepEqual(await panel.read(), { botReady: true, botStatus: 'online', botLastSeen: f.iso(), lastError: null });
 });
 
 test('rozłączenie i planowane zatrzymanie zapisują offline', async () => {
@@ -68,7 +68,7 @@ test('rozłączenie i planowane zatrzymanie zapisują offline', async () => {
   await writer.publish({ ready: true, botId: CLIENT_ID });
   f.advance(1000);
   assert.equal(await writer.stop(), true);
-  assert.deepEqual(await f.worker().read(), { botReady: false, botStatus: 'offline', botLastSeen: f.iso() });
+  assert.deepEqual(await f.worker().read(), { botReady: false, botStatus: 'offline', botLastSeen: f.iso(), lastError: null });
   assert.equal(await writer.publish({ ready: true, botId: CLIENT_ID }), false);
 });
 
@@ -139,7 +139,7 @@ test('różne serwery i aplikacje nie współdzielą klucza statusu', async () =
 test('tożsamość zalogowanego bota musi odpowiadać CLIENT_ID', async () => {
   const f = fixture();
   await f.worker().publish({ ready: true, botId: 'different-bot' });
-  assert.deepEqual(await f.worker().read(), { botReady: null, botStatus: 'configuration_mismatch', botLastSeen: f.iso() });
+  assert.deepEqual(await f.worker().read(), { botReady: null, botStatus: 'configuration_mismatch', botLastSeen: f.iso(), lastError: null });
   await f.worker().publish({ ready: true });
   assert.equal((await f.worker().read()).botStatus, 'configuration_mismatch');
 });
@@ -159,7 +159,7 @@ test('nie uznaje heartbeatów z przyszłości ani uszkodzonych danych za online'
   await f.worker().publish({ ready: true, botId: CLIENT_ID });
   const record = f.documents.get(KEY);
   record.lastSeen = new Date(Date.parse(f.iso()) + 5001).toISOString();
-  assert.deepEqual(await f.worker().read(), { botReady: null, botStatus: 'unknown', botLastSeen: null });
+  assert.deepEqual(await f.worker().read(), { botReady: null, botStatus: 'unknown', botLastSeen: null, lastError: null });
   record.lastSeen = 'not-a-date';
   assert.equal((await f.worker().read()).botStatus, 'unknown');
   record.lastSeen = f.iso();
@@ -175,7 +175,7 @@ test('brak bazy daje unknown i nie wykonuje operacji na dokumentach', async () =
   f.setEnabled(false);
   const writer = f.worker();
   assert.equal(await writer.publish({ ready: true, botId: CLIENT_ID }), false);
-  assert.deepEqual(await writer.read(), { botReady: null, botStatus: 'unknown', botLastSeen: null });
+  assert.deepEqual(await writer.read(), { botReady: null, botStatus: 'unknown', botLastSeen: null, lastError: null });
   assert.equal(await writer.stop(), false);
   assert.equal(f.documents.size, 0);
 });
@@ -184,11 +184,11 @@ test('odczyt awarii bazy jest bezpieczny, a zapis zgłasza błąd wywołującemu
   const f = fixture();
   const secretError = new Error('postgres://user:private-password@host/db');
   f.storage.refreshDocument = async () => { throw secretError; };
-  assert.deepEqual(await f.worker().read(), { botReady: null, botStatus: 'unavailable', botLastSeen: null });
+  assert.deepEqual(await f.worker().read(), { botReady: null, botStatus: 'unavailable', botLastSeen: null, lastError: null });
   f.storage.updateDocument = async () => { throw secretError; };
   await assert.rejects(f.worker().publish({ ready: true, botId: CLIENT_ID }), error => error === secretError);
   f.storage.databaseEnabled = async () => { throw secretError; };
-  assert.deepEqual(await f.worker().read(), { botReady: null, botStatus: 'unavailable', botLastSeen: null });
+  assert.deepEqual(await f.worker().read(), { botReady: null, botStatus: 'unavailable', botLastSeen: null, lastError: null });
 });
 
 test('niepowodzenie zapisu nie blokuje następnych prób tej samej instancji', async () => {
@@ -200,6 +200,23 @@ test('niepowodzenie zapisu nie blokuje następnych prób tej samej instancji', a
   f.storage.updateDocument = update;
   assert.equal(await writer.publish({ ready: true, botId: CLIENT_ID }), true);
   assert.equal((await f.worker().read()).botStatus, 'online');
+});
+
+test('online i clearConnectionError usuwają stary błąd połączenia, a panel nie widzi go przy botReady', async () => {
+  const f = fixture();
+  const writer = f.worker();
+  await writer.publish({ ready: false, botId: CLIENT_ID, lastError: '503 Service Unavailable' });
+  assert.equal((await f.worker().read()).lastError, '503 Service Unavailable');
+  f.documents.get(KEY).connectionError = 'stary błąd z poprzedniego dnia';
+  await writer.publish({ ready: true, botId: CLIENT_ID });
+  assert.equal(f.documents.get(KEY).lastError, null);
+  assert.equal(f.documents.get(KEY).connectionError, undefined);
+  assert.deepEqual(await f.worker().read(), { botReady: true, botStatus: 'online', botLastSeen: f.iso(), lastError: null });
+  f.documents.get(KEY).lastError = '503 z wczoraj';
+  assert.equal((await f.worker().read()).botStatus, 'online');
+  assert.equal((await f.worker().read()).lastError, null);
+  assert.equal(await writer.clearConnectionError(), true);
+  assert.equal(f.documents.get(KEY).lastError, null);
 });
 
 test('wymaga tożsamości konfiguracji oraz logicznej gotowości', async () => {

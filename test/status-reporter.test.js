@@ -54,6 +54,20 @@ function fixture(t, { ready = true, manageChannels = true, canSend = true, sendE
   return { reporter, client, cfg, guild, channels, makeChannel, sent, created, warnings, advance: ms => { time += ms; } };
 }
 
+test('online czyści zapisany błąd połączenia zanim panel pokaże stan na żywo', async t => {
+  const f = fixture(t);
+  const cleared = [];
+  const reporter = new BotStatusReporter({
+    client: f.client, cfg: f.cfg, now: () => Date.now(),
+    clearConnectionError: async () => { cleared.push('cleared'); },
+  });
+  const channel = f.makeChannel();
+  f.channels.set(channel.id, channel);
+  assert.equal(await reporter.online(), true);
+  assert.deepEqual(cleared, ['cleared']);
+  assert.equal(f.sent[0].embeds[0].toJSON().title, '🟢 BOT ONLINE');
+});
+
 test('tworzy prywatny kanał i wysyła BOT ONLINE bez pingów', async t => {
   const f = fixture(t);
   assert.equal(await f.reporter.online(), true);

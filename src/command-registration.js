@@ -1,6 +1,9 @@
+import { Routes } from 'discord.js';
+
 const accessDenied = error => [50001, 10004].includes(Number(error?.code ?? error?.rawError?.code));
 const entryPointRemoval = error => Number(error?.code ?? error?.rawError?.code) === 50240;
 export const ENTRY_POINT_COMMAND_TYPE = 4;
+const SLASH_COMMAND_TYPE = 1;
 
 function entryPointCommandPayload(command) {
   const data = command && typeof command.toJSON === 'function' ? command.toJSON() : command;
@@ -37,9 +40,24 @@ async function readEntryPoints(commandManager) {
   return values.map(entryPointCommandPayload).filter(Boolean);
 }
 
-function commandPayload(command) {
+export function commandPayload(command) {
   const data = command && typeof command.toJSON === 'function' ? command.toJSON() : command;
-  return data && typeof data === 'object' ? JSON.parse(JSON.stringify(data)) : data;
+  if (!data || typeof data !== 'object') return data;
+  const payload = JSON.parse(JSON.stringify(data));
+  const type = payload.type == null ? SLASH_COMMAND_TYPE : Number(payload.type);
+  // JSON.stringify drops undefined, so Discord would keep a previously stored
+  // default_member_permissions gate unless the payload sends null explicitly.
+  if (type === SLASH_COMMAND_TYPE) payload.default_member_permissions = null;
+  return payload;
+}
+
+export function commandPayloads(commands) {
+  return [...(commands ?? [])].map(commandPayload);
+}
+
+export function mergePreservedEntryPoints(payloads, existingCommands) {
+  const values = existingCommands?.values ? [...existingCommands.values()] : [...(existingCommands ?? [])];
+  return mergeEntryPoints(payloads, values.map(entryPointCommandPayload).filter(Boolean));
 }
 
 function apiErrorText(error) {
@@ -55,7 +73,7 @@ function apiErrorText(error) {
   return parts.join(' | ') || String(error);
 }
 
-export async function registerGlobalCommands({ applicationCommands, commands, isActive, reportFailure, log }) {
+export async function registerGlobalCommands({ applicationCommands, commands = [], isActive, reportFailure, log }) {
   return registerGuildCommands({
     guild: { id: 'global', name: 'Komendy globalne', commands: applicationCommands },
     commands,
@@ -64,6 +82,10 @@ export async function registerGlobalCommands({ applicationCommands, commands, is
     reportFailure,
     log,
   });
+}
+
+export async function clearObsoleteGlobalCommands(options) {
+  return registerGlobalCommands({ ...options, commands: [] });
 }
 
 export async function registerGuildCommands({ guild, commands, preserveEntryPoint = false, isActive = () => true, reportFailure = () => {}, log = console.log }) {
@@ -86,7 +108,7 @@ export async function registerGuildCommands({ guild, commands, preserveEntryPoin
     return { ok: false, reason: 'set_failed', updated: 0, failed: 1 };
   };
   try {
-    payloads = commands.map(commandPayload);
+    payloads = commandPayloads(commands);
     if (preserveEntryPoint) {
       try {
         payloads = mergeEntryPoints(payloads, await readEntryPoints(guild.commands));
@@ -98,7 +120,7 @@ export async function registerGuildCommands({ guild, commands, preserveEntryPoin
       registered = await guild.commands.set(payloads);
     } catch (error) {
       if (!preserveEntryPoint || !entryPointRemoval(error)) throw error;
-      payloads = mergeEntryPoints(commands.map(commandPayload), await readEntryPoints(guild.commands));
+      payloads = mergeEntryPoints(commandPayloads(commands), await readEntryPoints(guild.commands));
       registered = await guild.commands.set(payloads);
     }
   } catch (error) {
@@ -109,4 +131,26 @@ export async function registerGuildCommands({ guild, commands, preserveEntryPoin
   const count = Number.isInteger(registered?.size) ? registered.size : payloads.length;
   log(`✅ Zarejestrowano ${count} komend na serwerze ${scope}`);
   return { ok: true, updated: count, unchanged: 0, failed: 0 };
+}
+
+export async function deployRegisteredCommands({ rest, clientId, guildId, commands, log = console.log }) {
+  const guildPayloads = commandPayloads(commands);
+  await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: guildPayloads });
+  log(`✅ Zarejestrowano ${guildPayloads.length} komend na serwerze ${guildId}`);
+  const globalRoute = Routes.applicationCommands(clientId);
+  const putGlobal = async () => {
+    const existing = await rest.get(globalRoute);
+    const payloads = mergePreservedEntryPoints([], existing);
+    await rest.put(globalRoute, { body: payloads });
+    return payloads;
+  };
+  let globalPayloads;
+  try {
+    globalPayloads = await putGlobal();
+  } catch (error) {
+    if (!entryPointRemoval(error)) throw error;
+    globalPayloads = await putGlobal();
+  }
+  log(`✅ Wyczyszczono przestarzałe komendy globalne; zachowano ${globalPayloads.length} komend wejścia Activity`);
+  return { guild: guildPayloads.length, global: globalPayloads.length };
 }

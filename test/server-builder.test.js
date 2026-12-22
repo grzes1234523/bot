@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {Collection,ChannelType,OverwriteType,PermissionFlagsBits as P,PermissionOverwrites} from 'discord.js';
-import {createServerBuilderSystem,serverBuilderCommands} from '../src/server-builder.js';
+import {createServerBuilderSystem,serverBuilderCommands,presetRolePermissions} from '../src/server-builder.js';
 import {serverLayout} from '../src/server-layout.js';
 import {presetChoices,serverPresets} from '../src/server-presets.js';
 function fixture(){
@@ -20,7 +20,14 @@ test('rozbudowa tworzy brakujący układ i role, a drugie wywołanie nie dupliku
  assert.equal(logs.permissionOverwrites[1].type,OverwriteType.Member);
  const blind={roles:{resolve:()=>null},client:{users:{resolve:()=>null}}};
  for(const overwrite of logs.permissionOverwrites)assert.equal(PermissionOverwrites.resolve(overwrite,blind).id,overwrite.id);
- assert.ok([...f.roles.values()].every(r=>r.permissions.length===0));
+ const byName=name=>[...f.roles.values()].find(role=>role.name===name);
+ assert.deepEqual(byName('👑 Właściciel').permissions,[P.Administrator]);
+ assert.deepEqual(byName('🛡️ Administrator').permissions,[P.Administrator]);
+ assert.ok(byName('🛡️ Moderator').permissions.includes(P.ModerateMembers));
+ assert.ok(byName('🛟 Pomocnik').permissions.includes(P.ManageMessages));
+ assert.deepEqual(byName('🎮 Gracz').permissions,[]);
+ assert.deepEqual(byName('⭐ VIP').permissions,[]);
+ assert.deepEqual(byName('👤 Gość').permissions,[]);
  await f.system.command(f.i);assert.equal(f.channels.size,51);assert.equal(f.roles.size,9);assert.match(f.replies.at(-1).content,/0 kategorii, 0 kanałów, 0 ról/);
 });
 test('stare komendy również tylko dodają, nie usuwają kanałów',async()=>{
@@ -32,6 +39,31 @@ test('pojedyncza kategoria, kanał i rola powstają bez przebudowy całego serwe
  f.options.kategoria=[...f.channels.values()][0];f.options.nazwa='Rozmowy';f.options.typ='voice';f.i.commandName='kanal-dodaj';await f.system.command(f.i);
  assert.equal(f.channels.size,2);assert.equal([...f.channels.values()][1].type,ChannelType.GuildVoice);
  f.i.commandName='rola-dodaj';f.options.nazwa='Przyjaciel';f.options.kolor='#ff0000';await f.system.command(f.i);assert.equal(f.roles.size,1);assert.equal([...f.roles.values()][0].color,0xff0000);assert.deepEqual([...f.roles.values()][0].permissions,[]);
+});
+test('role zwykłe zostają bez uprawnień, a brak Administratora u bota nie przerywa tworzenia ról',async()=>{
+ assert.deepEqual(presetRolePermissions('👑 Właściciel'),[P.Administrator]);
+ assert.deepEqual(presetRolePermissions('Minecraft'),[]);
+ const f=fixture();
+ f.guild.members.fetchMe=async()=>({permissions:{has:needed=>{
+  const list=Array.isArray(needed)?needed:[needed];
+  return list.every(permission=>permission!==P.Administrator);
+ }}});
+ await f.system.command(f.i);
+ assert.equal(f.roles.size,9);
+ assert.deepEqual([...f.roles.values()].find(role=>role.name==='👑 Właściciel').permissions,[]);
+ assert.ok([...f.roles.values()].every(role=>!(role.permissions??[]).includes(P.Administrator)));
+ assert.match(f.replies.at(-1).content,/Dodano/);
+
+ const retry=fixture();
+ retry.guild.roles.create=async options=>{
+  if((options.permissions??[]).includes(P.Administrator)||(options.permissions??[]).includes(P.BanMembers))throw new Error('Missing Permissions');
+  const role={...options,id:`x${retry.roles.size+1}`,managed:false};retry.roles.set(role.id,role);return role;
+ };
+ await retry.system.command(retry.i);
+ assert.equal(retry.roles.size,9);
+ assert.deepEqual([...retry.roles.values()].find(role=>role.name==='🛡️ Administrator').permissions,[]);
+ assert.deepEqual([...retry.roles.values()].find(role=>role.name==='🛡️ Moderator').permissions,[]);
+ assert.match(retry.replies.at(-1).content,/Dodano/);
 });
 test('brak uprawnień lub błędny kolor nie tworzy elementów',async()=>{
  const f=fixture();f.i.commandName='rola-dodaj';f.i.user.id='member';f.i.memberPermissions.has=()=>false;await f.system.command(f.i);assert.equal(f.roles.size,0);

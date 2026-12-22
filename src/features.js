@@ -429,7 +429,7 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
   }
 
   async function command(interaction) {
-    if (interaction.commandName === 'zapros') return reply(interaction, `Dodaj bota na inny serwer: ${botInvite(cfg.clientId)}`);
+    if (interaction.commandName === 'zapros') return reply(interaction, `Zaproś lub ponownie autoryzuj StrefaBota z uprawnieniem Administrator: ${botInvite(cfg.clientId, interaction.guildId)}`);
     if (interaction.commandName === 'wyczysc') return clearMessages(interaction, { guildId: cfg.guildId, log });
     const name = interaction.commandName;
     if (name.startsWith('ekonomia-')) return economyCommand(interaction, name);

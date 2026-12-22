@@ -72,16 +72,17 @@ export function startPanelServer({ client, getApplications: rootGetApplications,
   const connectionStatus = async (guildId = PRIMARY_GUILD_ID) => {
     if (discordMode === 'gateway') {
       const ready = client.isReady();
-      return { botReady: ready, discordReady: ready, botStatus: ready ? 'online' : 'offline', botLastSeen: null };
+      return { botReady: ready, discordReady: ready, botStatus: ready ? 'online' : 'offline', botLastSeen: null, lastError: null };
     }
-    let worker = { botReady: null, botStatus: 'unknown', botLastSeen: null };
+    let worker = { botReady: null, botStatus: 'unknown', botLastSeen: null, lastError: null };
     if (getWorkerStatus) {
-      const unavailable = { botReady: null, botStatus: 'unavailable', botLastSeen: null };
+      const unavailable = { botReady: null, botStatus: 'unavailable', botLastSeen: null, lastError: null };
       try {
         worker = await withTimeout(() => getWorkerStatus(guildId), workerStatusTimeoutMs) ?? unavailable;
       } catch { worker = unavailable; }
     }
-    return { ...worker, discordReady: isDiscordAvailable() };
+    const lastError = worker.botStatus === 'online' || worker.botReady === true ? null : (worker.lastError ?? null);
+    return { ...worker, lastError, discordReady: isDiscordAvailable() };
   };
   const { CLIENT_ID = '', CLIENT_SECRET = '', GUILD_ID: PRIMARY_GUILD_ID = '', PANEL_BASE_URL = 'http://localhost:3000', PANEL_SESSION_SECRET = '', PANEL_HOST = '127.0.0.1' } = process.env;
   const panelPort = Number(process.env.PORT || process.env.PANEL_PORT || 3000);

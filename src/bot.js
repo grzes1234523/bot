@@ -3,7 +3,7 @@ import {
   Client, Events, GatewayIntentBits, MessageFlags,
 } from 'discord.js';
 import { readConfig } from './config.js';
-import { registerGlobalCommands, registerGuildCommands } from './command-registration.js';
+import { clearObsoleteGlobalCommands, registerGuildCommands } from './command-registration.js';
 import { startPanelServer } from './panel-server.js';
 import { ApplicationStore } from './store.js';
 import { FeatureStore } from './feature-store.js';
@@ -11,7 +11,7 @@ import { isFeatureCommand } from './features.js';
 import { createGuildRuntimes } from './guild-runtime.js';
 import { createGuildApplicationStores } from './guild-applications.js';
 import { guildRegistrationCommands } from './commands.js';
-import { createProSystem, isProCommand, proCommands } from './pro-system.js';
+import { createProSystem, isProCommand } from './pro-system.js';
 import { closeDatabase, databaseEnabled } from './database.js';
 import { BotStatusReporter, sanitizeDiagnostic } from './status-reporter.js';
 import { WorkerStatus } from './worker-status.js';
@@ -37,7 +37,11 @@ const client = new Client({ intents: [
   GatewayIntentBits.GuildMessages,
   GatewayIntentBits.GuildModeration,
 ] });
-const statusReporter = new BotStatusReporter({ client, cfg, getChannelId:()=>featureStore.snapshot().botStatusChannelId });
+const statusReporter = new BotStatusReporter({
+  client, cfg,
+  getChannelId:()=>featureStore.snapshot().botStatusChannelId,
+  clearConnectionError: () => clearWorkerConnectionErrors(),
+});
 const workerStatus = new WorkerStatus(cfg);
 const runtimes = createGuildRuntimes({ client, cfg, applicationStore: store, applicationStores, reportFailure, featureStore });
 const featureHandlers = runtimes.features;
@@ -70,11 +74,19 @@ function reportFailure(context, error) {
 }
 
 const workerStatuses = new Map([[cfg.guildId, workerStatus]]);
-function publishWorkerStatus(ready = client.isReady()) {
+function publishWorkerStatus(ready = client.isReady(), lastError = null) {
   if (shutdownPromise) return Promise.resolve(false);
   for (const id of client.guilds.cache.keys()) if (!workerStatuses.has(id)) workerStatuses.set(id, new WorkerStatus({ ...cfg, guildId: id }));
-  return withTimeout(() => Promise.all([...workerStatuses].map(([id, status]) => status.publish({ ready: ready && client.guilds.cache.has(id), botId: client.user?.id ?? null }))), 4000, 'Przekroczono czas zapisu stanu połączenia bota.')
+  return withTimeout(() => Promise.all([...workerStatuses].map(([id, status]) => status.publish({
+    ready: ready && client.guilds.cache.has(id),
+    botId: client.user?.id ?? null,
+    lastError: ready ? null : lastError,
+  }))), 4000, 'Przekroczono czas zapisu stanu połączenia bota.')
     .catch(error => { reportFailure('Nie udało się zapisać stanu połączenia bota', error); return false; });
+}
+
+function clearWorkerConnectionErrors() {
+  return Promise.all([...workerStatuses.values()].map(status => status.clearConnectionError()));
 }
 
 client.once(Events.ClientReady, async ready => {
@@ -88,7 +100,7 @@ client.once(Events.ClientReady, async ready => {
   shutdownTimers.add(statusTimer);
   statusTimer.unref?.();
   await statusReporter.online();
-  await registerGlobalCommands({ applicationCommands: ready.application.commands, commands: proCommands, isActive: () => !shutdownPromise, reportFailure });
+  await clearObsoleteGlobalCommands({ applicationCommands: ready.application.commands, isActive: () => !shutdownPromise, reportFailure });
   const guild = await ready.guilds.fetch(cfg.guildId).catch(() => null);
   if (!guild) console.error('Bot nie ma dostępu do głównego GUILD_ID; pozostałe serwery pozostają aktywne.');
   for (const joined of ready.guilds.cache.values()) {
@@ -147,6 +159,9 @@ client.on(Events.GuildCreate, guild => {
 client.on(Events.GuildDelete, guild => { runtimes.remove(guild.id); void publishWorkerStatus(); });
 
 client.on(Events.InteractionCreate, async interaction => {
+  if (interaction.isChatInputCommand?.()) {
+    console.log(`slash commandName=${interaction.commandName} guildId=${interaction.guildId ?? ''} channelId=${interaction.channelId ?? ''} userId=${interaction.user?.id ?? ''}`);
+  }
   if ((interaction.isButton() || interaction.isModalSubmit()) && interaction.customId.startsWith('strefa:rebuild:')) {
     return interaction.reply({content:'Usuwanie kanałów tym panelem jest wyłączone. Użyj /rozbuduj-serwer, aby dodać brakujące elementy bez kasowania.',flags:MessageFlags.Ephemeral});
   }
@@ -208,10 +223,13 @@ client.on(Events.InteractionCreate, async interaction => {
 });
 
 client.on(Events.Error, error => reportFailure('Błąd klienta Discord', error));
-client.on(Events.ShardError, error => reportFailure('Błąd połączenia z Discordem', error));
-client.on(Events.ShardDisconnect, () => { void publishWorkerStatus(false); });
-client.on(Events.ShardReconnecting, () => { void publishWorkerStatus(false); });
-client.on(Events.ShardResume, () => { void publishWorkerStatus(); });
+client.on(Events.ShardError, error => {
+  reportFailure('Błąd połączenia z Discordem', error);
+  void publishWorkerStatus(false, sanitizeDiagnostic(error, [cfg.token]));
+});
+client.on(Events.ShardDisconnect, () => { void publishWorkerStatus(false, 'Połączenie z Discordem zostało przerwane.'); });
+client.on(Events.ShardReconnecting, () => { void publishWorkerStatus(false, 'Bot ponownie łączy się z Discordem.'); });
+client.on(Events.ShardResume, () => { void statusReporter.online(); void publishWorkerStatus(); });
 client.on(Events.VoiceStateUpdate, (oldState, newState) => featureHandlers.voiceState(oldState, newState));
 client.on(Events.VoiceStateUpdate, (oldState, newState) => levelSystem.voiceState(oldState, newState));
 client.on(Events.MessageCreate, message => levelSystem.message(message).catch(error => reportFailure('Błąd XP za wiadomość', error)));
