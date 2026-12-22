@@ -34,8 +34,9 @@ test('pojedyncza kategoria, kanał i rola powstają bez przebudowy całego serwe
  f.i.commandName='rola-dodaj';f.options.nazwa='Przyjaciel';f.options.kolor='#ff0000';await f.system.command(f.i);assert.equal(f.roles.size,1);assert.equal([...f.roles.values()][0].color,0xff0000);assert.deepEqual([...f.roles.values()][0].permissions,[]);
 });
 test('brak uprawnień lub błędny kolor nie tworzy elementów',async()=>{
- const f=fixture();f.i.commandName='rola-dodaj';f.i.memberPermissions.has=()=>false;await f.system.command(f.i);assert.equal(f.roles.size,0);
- f.i.memberPermissions.has=()=>true;f.options.kolor='nie-kolor';await f.system.command(f.i);assert.equal(f.roles.size,0);
+ const f=fixture();f.i.commandName='rola-dodaj';f.i.user.id='member';f.i.memberPermissions.has=()=>false;await f.system.command(f.i);assert.equal(f.roles.size,0);
+ f.i.user.id='owner';f.i.memberPermissions.has=()=>false;f.options.kolor='#00ff00';await f.system.command(f.i);assert.equal(f.roles.size,1);
+ f.i.memberPermissions.has=()=>true;f.options.kolor='nie-kolor';await f.system.command(f.i);assert.equal(f.roles.size,1);
  f.i.commandName='rozbuduj-serwer';f.i.user.id='other';await f.system.command(f.i);assert.equal(f.channels.size,0);
 });
 test('układ serwera nie ustawia default_member_permissions, a osoba inna niż właściciel jest odrzucana',async()=>{

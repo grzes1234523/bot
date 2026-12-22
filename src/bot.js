@@ -21,6 +21,7 @@ import { handleChangelogCommand, publishGuildChangelog } from './changelog.js';
 import { welcomeCommands, farewellCommands } from './welcome.js';
 import { communityCommands } from './community.js';
 import { createServerBuilderSystem, serverBuilderCommands } from './server-builder.js';
+import { commandFailureMessage } from './guild-store.js';
 const cfg = readConfig();
 const dataDirectory = process.env.STREFA_BOT_DATA_DIR?.trim() || path.join(process.cwd(), 'data');
 const store = new ApplicationStore(path.join(dataDirectory, 'applications.json'));
@@ -52,8 +53,12 @@ let shutdownPromise;
 
 const errorMessage = '❌ Nie udało się wykonać operacji. Spróbuj ponownie lub skontaktuj się z administracją.';
 
-async function replyFailure(interaction) {
-  const payload = { content: errorMessage };
+function failurePayload(interaction, error, fallback = errorMessage) {
+  return { content: commandFailureMessage(error, interaction, cfg.clientId, fallback) };
+}
+
+async function replyFailure(interaction, error) {
+  const payload = failurePayload(interaction, error);
   if (!interaction.isRepliable?.()) return;
   if (interaction.deferred || interaction.replied) await interaction.editReply(payload).catch(() => {});
   else await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral }).catch(() => {});
@@ -147,32 +152,32 @@ client.on(Events.InteractionCreate, async interaction => {
   }
   if (interaction.isChatInputCommand() && serverBuilderCommands.some(command=>command.name===interaction.commandName)) {
     try { await serverBuilder.command(interaction); }
-    catch(error) { reportFailure('Błąd dodawania kanałów lub ról',error);const payload={content:'Nie udało się dodać elementów. Niczego nie usunięto.'};if(interaction.deferred||interaction.replied)await interaction.editReply(payload).catch(()=>{});else await interaction.reply({...payload,flags:MessageFlags.Ephemeral}).catch(()=>{}); }
+    catch(error) { reportFailure('Błąd dodawania kanałów lub ról',error);const payload=failurePayload(interaction,error,/Bot potrzebuje/.test(error?.message??'')?error.message:'Nie udało się dodać elementów. Niczego nie usunięto.');if(interaction.deferred||interaction.replied)await interaction.editReply(payload).catch(()=>{});else await interaction.reply({...payload,flags:MessageFlags.Ephemeral}).catch(()=>{}); }
     return;
   }
   if ((interaction.isChatInputCommand() && communityCommands.some(command => command.name === interaction.commandName)) || (interaction.isButton() && interaction.customId.startsWith('strefa:community:'))) {
     try { if (interaction.isButton()) await communitySystem.button(interaction); else await communitySystem.command(interaction); }
-    catch (error) { reportFailure('Błąd zabawy lub pomysłu', error); const payload = { content: 'Nie udało się wykonać działania. Sprawdź konfigurację kanału i uprawnienia bota.' }; if (interaction.deferred) await interaction.editReply(payload).catch(() => {}); else if (!interaction.replied) await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral }).catch(() => {}); }
+    catch (error) { reportFailure('Błąd zabawy lub pomysłu', error); const payload = failurePayload(interaction, error, 'Nie udało się wykonać działania. Sprawdź konfigurację kanału i uprawnienia bota.'); if (interaction.deferred) await interaction.editReply(payload).catch(() => {}); else if (!interaction.replied) await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral }).catch(() => {}); }
     return;
   }
   if (interaction.isChatInputCommand() && farewellCommands.some(command => command.name === interaction.commandName)) {
     try { await farewellSystem.command(interaction); }
-    catch (error) { reportFailure('Błąd konfiguracji pożegnań', error); await replyFailure(interaction); }
+    catch (error) { reportFailure('Błąd konfiguracji pożegnań', error); await replyFailure(interaction, error); }
     return;
   }
   if (interaction.isChatInputCommand() && welcomeCommands.some(command => command.name === interaction.commandName)) {
     try { await welcomeSystem.command(interaction); }
-    catch (error) { reportFailure('Błąd konfiguracji powitań', error); await replyFailure(interaction); }
+    catch (error) { reportFailure('Błąd konfiguracji powitań', error); await replyFailure(interaction, error); }
     return;
   }
   if (interaction.isChatInputCommand() && interaction.commandName === 'aktualizacja') {
     try { await handleChangelogCommand(interaction, featureStore); }
-    catch (error) { reportFailure('Błąd zapisu aktualizacji', error); if (!interaction.replied && !interaction.deferred) await interaction.reply({content:errorMessage,flags:MessageFlags.Ephemeral}).catch(()=>{}); }
+    catch (error) { reportFailure('Błąd zapisu aktualizacji', error); if (!interaction.replied && !interaction.deferred) await interaction.reply({...failurePayload(interaction, error),flags:MessageFlags.Ephemeral}).catch(()=>{}); }
     return;
   }
   if (interaction.isChatInputCommand() && levelCommands.some(command => command.name === interaction.commandName)) {
     try { await levelSystem.command(interaction); }
-    catch (error) { reportFailure('Błąd komendy poziomów', error); if (!interaction.replied && !interaction.deferred) await interaction.reply({ content: errorMessage, flags: MessageFlags.Ephemeral }).catch(() => {}); }
+    catch (error) { reportFailure('Błąd komendy poziomów', error); if (!interaction.replied && !interaction.deferred) await interaction.reply({ ...failurePayload(interaction, error), flags: MessageFlags.Ephemeral }).catch(() => {}); }
     return;
   }
   const isFeature = interaction.isChatInputCommand() && isFeatureCommand(interaction.commandName);
@@ -198,7 +203,7 @@ client.on(Events.InteractionCreate, async interaction => {
     if (interaction.isModalSubmit()) return await recruitment.modal(interaction);
   } catch (error) {
     reportFailure('Błąd obsługi interakcji', error);
-    if (interaction.isRepliable()) { const payload = { content: errorMessage }; if (interaction.deferred || interaction.replied) await interaction.editReply(payload).catch(() => {}); else await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral }).catch(() => {}); }
+    if (interaction.isRepliable()) { const payload = failurePayload(interaction, error); if (interaction.deferred || interaction.replied) await interaction.editReply(payload).catch(() => {}); else await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral }).catch(() => {}); }
   }
 });
 

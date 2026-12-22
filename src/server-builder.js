@@ -1,17 +1,18 @@
 import { ChannelType, MessageFlags, PermissionFlagsBits as P, SlashCommandBuilder } from 'discord.js';
 import { serverPresets, presetChoices } from './server-presets.js';
 import { memberOverwrite, roleOverwrite } from './permission-overwrites.js';
+import { isGuildOwner, withAdministratorInvite } from './guild-store.js';
 
 const fullCommand=name=>new SlashCommandBuilder().setName(name).setDescription('Dodaje brakujące kanały, kategorie i role całego serwera. NICZEGO NIE USUWA.').setDMPermission(false).addStringOption(o=>o.setName('wariant').setDescription(`Wybierz układ 1-${presetChoices.length}; domyślnie 3. Rozbudowana społeczność`).addChoices(...presetChoices));
 export const serverBuilderCommands=[
   ...['rozbuduj-serwer','przebuduj-serwer','serwer-przebuduj'].map(fullCommand),
-  new SlashCommandBuilder().setName('kategoria-dodaj').setDescription('Tworzy kategorię, zachowując obecne kanały.').setDMPermission(false).setDefaultMemberPermissions(P.ManageChannels)
+  new SlashCommandBuilder().setName('kategoria-dodaj').setDescription('Tworzy kategorię, zachowując obecne kanały.').setDMPermission(false)
     .addStringOption(o=>o.setName('nazwa').setDescription('Nazwa kategorii').setRequired(true).setMaxLength(100)),
-  new SlashCommandBuilder().setName('kanal-dodaj').setDescription('Dodaje jeden kanał tekstowy lub głosowy.').setDMPermission(false).setDefaultMemberPermissions(P.ManageChannels)
+  new SlashCommandBuilder().setName('kanal-dodaj').setDescription('Dodaje jeden kanał tekstowy lub głosowy.').setDMPermission(false)
     .addStringOption(o=>o.setName('nazwa').setDescription('Nazwa kanału').setRequired(true).setMaxLength(100))
     .addChannelOption(o=>o.setName('kategoria').setDescription('Istniejąca kategoria').addChannelTypes(ChannelType.GuildCategory))
     .addStringOption(o=>o.setName('typ').setDescription('Domyślnie tekstowy').addChoices({name:'Tekstowy',value:'text'},{name:'Głosowy',value:'voice'})),
-  new SlashCommandBuilder().setName('rola-dodaj').setDescription('Tworzy rolę bez automatycznego nadawania jej użytkownikom.').setDMPermission(false).setDefaultMemberPermissions(P.ManageRoles)
+  new SlashCommandBuilder().setName('rola-dodaj').setDescription('Tworzy rolę bez automatycznego nadawania jej użytkownikom.').setDMPermission(false)
     .addStringOption(o=>o.setName('nazwa').setDescription('Nazwa roli').setRequired(true).setMaxLength(100))
     .addStringOption(o=>o.setName('kolor').setDescription('Kolor HEX, np. #8B5CF6').setMaxLength(7)),
 ];
@@ -29,14 +30,14 @@ export function createServerBuilderSystem({client}) {
     const full=['rozbuduj-serwer','przebuduj-serwer','serwer-przebuduj'].includes(i.commandName);
     const needed=i.commandName==='rola-dodaj'?P.ManageRoles:P.ManageChannels;
     if(full){await i.guild.fetch();if(i.user.id!==i.guild.ownerId)return reply('Rozbudowę całego serwera może uruchomić właściciel.');}
-    else if(!i.memberPermissions?.has(needed))return reply('Nie masz uprawnień do tworzenia tego elementu.');
+    else if(!isGuildOwner(i)&&!i.memberPermissions?.has(needed))return reply('Nie masz uprawnień do tworzenia tego elementu.');
     if(busy.has(i.guildId))return reply('Na tym serwerze trwa już dodawanie. Poczekaj na zakończenie.');
     busy.add(i.guildId);
     let addedCategories=0,addedChannels=0,addedRoles=0,reused=0;
     try{
       await i.deferReply({flags:MessageFlags.Ephemeral});
       const bot=await i.guild.members.fetchMe();
-      if(!bot.permissions.has(full?[P.ManageChannels,P.ManageRoles]:needed))throw new Error('Bot potrzebuje uprawnień Zarządzanie kanałami i/lub Zarządzanie rolami.');
+      if(!bot.permissions.has(full?[P.ManageChannels,P.ManageRoles]:needed))throw new Error(withAdministratorInvite('Bot potrzebuje uprawnień Zarządzanie kanałami i/lub Zarządzanie rolami.', i));
       const [channels,roles]=await Promise.all([i.guild.channels.fetch(),i.guild.roles.fetch()]);
       const reason=`Dodawanie przez ${i.user.id}; bez usuwania istniejących elementów`;
       const ensureRole=async definition=>{

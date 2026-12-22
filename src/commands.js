@@ -1,4 +1,4 @@
-import { SlashCommandBuilder, ChannelType, PermissionFlagsBits } from 'discord.js';
+import { SlashCommandBuilder, ChannelType } from 'discord.js';
 import { featureCommands } from './features.js';
 import { levelCommands } from './levels.js';
 import { welcomeCommands, farewellCommands } from './welcome.js';
@@ -11,7 +11,7 @@ const applicationId = command => command.addStringOption(opt =>
   opt.setName('id').setDescription('ID podania, np. A3D4F501').setRequired(true));
 
 export const recruitmentCommands = [
-  new SlashCommandBuilder().setName('rekrutacja-ustaw').setDescription('Konfiguruje rekrutację na bieżącym serwerze.').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+  new SlashCommandBuilder().setName('rekrutacja-ustaw').setDescription('Konfiguruje rekrutację na bieżącym serwerze.')
     .addChannelOption(o => o.setName('kanal').setDescription('Kanał na podania').addChannelTypes(ChannelType.GuildText).setRequired(true))
     .addRoleOption(o => o.setName('rola').setDescription('Rola po zaakceptowaniu podania').setRequired(true))
     .addRoleOption(o => o.setName('obsluga').setDescription('Rola osób rozpatrujących podania'))
@@ -52,10 +52,8 @@ export const recruitmentCommands = [
   new SlashCommandBuilder().setName('rekrutacja-pomoc').setDescription('Pokazuje instrukcję składania podań.'),
 ];
 
-const publicRecruitmentCommands=new Set(['rekrutacja-status','rekrutacja-moje','rekrutacja-pomoc']);
 for(const command of recruitmentCommands){
   command.setDMPermission(false);
-  if(!publicRecruitmentCommands.has(command.name))command.setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild);
 }
 
 export const commands = [...serverBuilderCommands, ...recruitmentCommands, ...featureCommands, ...levelCommands, ...welcomeCommands, ...farewellCommands, ...communityCommands];

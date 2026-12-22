@@ -4,6 +4,7 @@ import {
   TextInputBuilder, TextInputStyle,
 } from 'discord.js';
 import { everyoneRoleId, memberOverwrite, roleOverwrite } from './permission-overwrites.js';
+import { isGuildOwner, withAdministratorInvite } from './guild-store.js';
 
 const TICKET_BUTTON = 'strefa:ticket-pro:';
 const purple = 0x8b5cf6;
@@ -130,8 +131,8 @@ const proDefinitions = [
 const publicTicketActions=new Set(['zamknij','transcript','historia','ocena']);
 const ticketDefinition=proDefinitions[0].toJSON();
 const personalTicket={name:'ticket',toJSON:()=>({...structuredClone(ticketDefinition),description:'Twoje zgłoszenia: historia, zamknięcie, transkrypt i ocena.',dm_permission:false,default_member_permissions:null,options:structuredClone(ticketDefinition.options.filter(s=>publicTicketActions.has(s.name)))})};
-const adminTicket={name:'ticket-admin',toJSON:()=>({...structuredClone(ticketDefinition),name:'ticket-admin',description:'Administracja ticketów: panele, konfiguracja i obsługa.',dm_permission:false,default_member_permissions:String(PermissionFlagsBits.ManageGuild),options:structuredClone(ticketDefinition.options.filter(s=>!publicTicketActions.has(s.name)))})};
-proDefinitions[1].setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).setDMPermission(false);
+const adminTicket={name:'ticket-admin',toJSON:()=>({...structuredClone(ticketDefinition),name:'ticket-admin',description:'Administracja ticketów: panele, konfiguracja i obsługa.',dm_permission:false,default_member_permissions:null,options:structuredClone(ticketDefinition.options.filter(s=>!publicTicketActions.has(s.name)))})};
+proDefinitions[1].setDMPermission(false);
 export const proCommands=[personalTicket,adminTicket,proDefinitions[1]];
 export const isProCommand = name => ['ticket','ticket-admin','embed'].includes(name);
 
@@ -290,7 +291,7 @@ export function createProSystem({ client, featureStore, cfg }) {
   const manager = interaction => {
     const settings = featureStore.snapshot().tickets.guildSettings?.[interaction.guildId] ?? {};
     const roles = interaction.member?.roles?.cache;
-    return Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) ||
+    return isGuildOwner(interaction) || Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) ||
       (cfg.staffRoleId && roles?.has?.(cfg.staffRoleId)) || (settings.supportRoleId && roles?.has?.(settings.supportRoleId)) ||
       (settings.adminRoleIds ?? []).some(id => roles?.has?.(id)));
   };
@@ -384,7 +385,7 @@ export function createProSystem({ client, featureStore, cfg }) {
         await deleteClosedChannel(next, channel);
       } catch (error) {
         console.error(`Nie udało się usunąć kanału ticketu ${ticket.id}:`, error.message);
-        return interaction.editReply({ content: 'Ticket zamknięty i transkrypt zapisany, ale nie udało się usunąć kanału. Sprawdź uprawnienie bota Zarządzanie kanałami. Bot ponowi próbę automatycznie.' });
+        return interaction.editReply({ content: withAdministratorInvite('Ticket zamknięty i transkrypt zapisany, ale nie udało się usunąć kanału. Sprawdź uprawnienie bota Zarządzanie kanałami. Bot ponowi próbę automatycznie.', interaction, cfg.clientId) });
       }
       return interaction.editReply({ content: 'Ticket zamknięty. Transkrypt zapisano, a kanał usunięto.' });
     } finally { closing.delete(ticket.id); }
@@ -486,7 +487,7 @@ export function createProSystem({ client, featureStore, cfg }) {
         return respond(interaction, categories.length ? categories.slice(0,25).map(item => `**${item.emoji ?? '🎫'} ${item.name}** (${item.id}) · pytania: ${(item.questions ?? []).map(question => question.label).join(' / ')}`).join('\n') : 'Nie skonfigurowano kategorii. Dodaj ją poleceniem `/ticket-admin kategoria`.');
       }
       if (sub === 'administrator') {
-        if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return respond(interaction, 'Tylko administrator serwera może zmieniać role administrujące ticketami.');
+        if (!isGuildOwner(interaction) && !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return respond(interaction, 'Tylko administrator serwera może zmieniać role administrujące ticketami.');
         const role = interaction.options.getRole('rola', true);
         const add = interaction.options.getBoolean('dodaj', true);
         await featureStore.update(state => {
@@ -570,7 +571,7 @@ export function createProSystem({ client, featureStore, cfg }) {
         const reminderHours = interaction.options.getInteger('przypomnienie_h');
         const autoCloseHours = interaction.options.getInteger('auto_zamknij_h');
         const unassignedMinutes = interaction.options.getInteger('bez_opiekuna_min');
-        if (logChannel && !logChannel.permissionsFor(interaction.guild.members.me ?? await interaction.guild.members.fetchMe())?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) return respond(interaction, 'Bot potrzebuje dostępu do kanału logów i uprawnienia wysyłania wiadomości oraz embedów.');
+        if (logChannel && !logChannel.permissionsFor(interaction.guild.members.me ?? await interaction.guild.members.fetchMe())?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) return respond(interaction, withAdministratorInvite('Bot potrzebuje dostępu do kanału logów i uprawnienia wysyłania wiadomości oraz embedów.', interaction, cfg.clientId));
         await featureStore.update(state => { state.tickets.guildSettings ??= {}; const settings = state.tickets.guildSettings[interaction.guildId] ??= {}; Object.assign(settings, { maxOpenPerUser: limit, ...(logChannel ? { logChannelId: logChannel.id } : {}), ...(role ? { supportRoleId: role.id } : {}), ...(reminderHours !== null ? { reminderAfterHours: reminderHours || null } : {}), ...(autoCloseHours !== null ? { autoCloseAfterHours: autoCloseHours || null } : {}), ...(unassignedMinutes !== null ? { unassignedAfterMinutes: unassignedMinutes || null } : {}) }); });
         return respond(interaction, `Konfiguracja zapisana. Limit: **${limit}**${role ? ` · obsługa: <@&${role.id}>` : ''}${logChannel ? ` · logi: <#${logChannel.id}>` : ''}${reminderHours !== null ? ` · przypomnienia: ${reminderHours ? `${reminderHours} h` : 'wyłączone'}` : ''}${autoCloseHours !== null ? ` · autozamknięcie: ${autoCloseHours ? `${autoCloseHours} h` : 'wyłączone'}` : ''}${unassignedMinutes !== null ? ` · brak opiekuna: ${unassignedMinutes ? `${unassignedMinutes} min` : 'wyłączone'}` : ''}.`);
       }
@@ -875,7 +876,7 @@ export function createProSystem({ client, featureStore, cfg }) {
       const allowed=new Set((saved.roleOptions??[]).map(role=>role.id));
       if(interaction.values.some(id=>!allowed.has(id))) return respond(interaction,'Menu zawiera rolę spoza dozwolonej listy.');
       const member=await interaction.guild.members.fetch(interaction.user.id).catch(()=>null), bot=interaction.guild.members.me??await interaction.guild.members.fetchMe();
-      if(!member||!bot.permissions.has(PermissionFlagsBits.ManageRoles)) return respond(interaction,'Botowi brakuje uprawnienia Zarządzanie rolami.');
+      if(!member||!bot.permissions.has(PermissionFlagsBits.ManageRoles)) return respond(interaction, withAdministratorInvite('Botowi brakuje uprawnienia Zarządzanie rolami.', interaction, cfg.clientId));
       const results=[];
       for(const roleId of interaction.values){
         const role=await interaction.guild.roles.fetch(roleId).catch(()=>null);
@@ -1026,7 +1027,7 @@ export function createProSystem({ client, featureStore, cfg }) {
       } catch (error) {
         await featureStore.update(state => { const current = state.tickets.items.find(item => item.id === ticket.id); if (current) current.status = ticket.status; });
         console.error(`Nie udało się usunąć kanału ticketu ${ticket.id}:`, error.message);
-        await interaction.followUp({ content: 'Nie udało się usunąć kanału. Sprawdź uprawnienia Zarządzanie kanałami.', ...ephemeral }).catch(() => {});
+        await interaction.followUp({ content: withAdministratorInvite('Nie udało się usunąć kanału. Sprawdź uprawnienia Zarządzanie kanałami.', interaction, cfg.clientId), ...ephemeral }).catch(() => {});
       }
       return true;
     }
@@ -1103,7 +1104,7 @@ export function createProSystem({ client, featureStore, cfg }) {
         const supportRoleId = category?.supportRoleId || panel.supportRoleId || snapshot.tickets.guildSettings?.[interaction.guildId]?.supportRoleId;
         const role = supportRoleId ? await interaction.guild.roles.fetch(supportRoleId).catch(() => null) : null;
         const botMember = interaction.guild.members.me ?? await interaction.guild.members.fetchMe();
-        if (!botMember.permissions.has(PermissionFlagsBits.ManageChannels)) return respond(interaction, 'Botowi brakuje uprawnienia Zarządzanie kanałami.');
+        if (!botMember.permissions.has(PermissionFlagsBits.ManageChannels)) return respond(interaction, withAdministratorInvite('Botowi brakuje uprawnienia Zarządzanie kanałami.', interaction, cfg.clientId));
         const number = snapshot.tickets.nextId ?? 1;
         const ticketId = String(number).padStart(6, '0');
         const overwrites = [

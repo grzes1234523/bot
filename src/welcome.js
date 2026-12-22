@@ -1,4 +1,5 @@
 import { AttachmentBuilder, ChannelType, EmbedBuilder, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
+import { isGuildOwner, withAdministratorInvite } from './guild-store.js';
 
 export const MEMBER_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
 export function validateMemberImage(image) {
@@ -19,20 +20,20 @@ export function validateMemberImage(image) {
 
 export const welcomeDefaults = { enabled: false, categoryId: null, channelId: null, message: 'Witaj {user} na serwerze **{server}**! 🎉 Jest nas już **{count}**. Miłej zabawy!' };
 export const welcomeCommands = [
-  new SlashCommandBuilder().setName('powitanie-ustaw').setDescription('Ustawia kanał powitań nowych użytkowników.').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+  new SlashCommandBuilder().setName('powitanie-ustaw').setDescription('Ustawia kanał powitań nowych użytkowników.')
     .addChannelOption(o => o.setName('kanal').setDescription('Kanał powitań').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
     .addChannelOption(o => o.setName('kategoria').setDescription('Kategoria zawierająca wybrany kanał').addChannelTypes(ChannelType.GuildCategory))
     .addStringOption(o => o.setName('wiadomosc').setDescription('Treść: {user}, {username}, {server}, {count}').setMaxLength(2000)),
-  new SlashCommandBuilder().setName('powitanie-wylacz').setDescription('Wyłącza automatyczne powitania.').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('powitanie-wylacz').setDescription('Wyłącza automatyczne powitania.'),
 ];
 export const welcomeSettings = (state, guildId) => ({ ...welcomeDefaults, ...(state.welcome?.guilds?.[guildId] ?? {}) });
 export const farewellDefaults = { enabled: false, categoryId: null, channelId: null, message: '👋 {username} opuścił(a) serwer **{server}**. Do zobaczenia! Pozostało nas **{count}**.' };
 export const farewellCommands = [
-  new SlashCommandBuilder().setName('pozegnanie-ustaw').setDescription('Ustawia kanał pożegnań po odejściu użytkownika.').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+  new SlashCommandBuilder().setName('pozegnanie-ustaw').setDescription('Ustawia kanał pożegnań po odejściu użytkownika.')
     .addChannelOption(o => o.setName('kanal').setDescription('Kanał pożegnań').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
     .addChannelOption(o => o.setName('kategoria').setDescription('Kategoria zawierająca wybrany kanał').addChannelTypes(ChannelType.GuildCategory))
     .addStringOption(o => o.setName('wiadomosc').setDescription('Treść: {user}, {username}, {server}, {count}').setMaxLength(2000)),
-  new SlashCommandBuilder().setName('pozegnanie-wylacz').setDescription('Wyłącza automatyczne pożegnania.').setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  new SlashCommandBuilder().setName('pozegnanie-wylacz').setDescription('Wyłącza automatyczne pożegnania.'),
 ];
 export const farewellSettings = (state, guildId) => ({ ...farewellDefaults, ...(state.farewell?.guilds?.[guildId] ?? {}) });
 export const configureFarewell = options => configureWelcome({ ...options, kind: 'farewell' });
@@ -87,7 +88,7 @@ export function createWelcomeSystem({ featureStore, guildId, kind = 'welcome' })
   }
   async function command(interaction) {
     const reply = content => interaction.reply({ content, flags: MessageFlags.Ephemeral });
-    if (interaction.guildId !== guildId || !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return reply('Wymagane uprawnienie Zarządzanie serwerem na skonfigurowanym serwerze.');
+    if (interaction.guildId !== guildId || (!isGuildOwner(interaction) && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild))) return reply('Wymagane uprawnienie Zarządzanie serwerem na skonfigurowanym serwerze.');
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const old = settingsFor(featureStore.snapshot(), guildId);
     try {
@@ -99,7 +100,10 @@ export function createWelcomeSystem({ featureStore, guildId, kind = 'welcome' })
       const category = interaction.options.getChannel('kategoria');
       await configureWelcome({ guild: interaction.guild, featureStore, kind, body: { enabled: true, channelId: channel.id, categoryId: category?.id ?? channel.parentId ?? null, message: interaction.options.getString('wiadomosc') || old.message } });
       return interaction.editReply(`${label} włączone w kanale <#${channel.id}>. Treść i kategorię zmienisz także w panelu ${label} na stronie.`);
-    } catch (error) { return interaction.editReply(`Nie udało się zapisać ustawień: ${error.message}`); }
+    } catch (error) {
+      const message = `Nie udało się zapisać ustawień: ${error.message}`;
+      return interaction.editReply(/Bot potrzebuje/.test(error.message) ? withAdministratorInvite(message, interaction) : message);
+    }
   }
   return { memberJoined, memberLeft: memberJoined, command };
 }

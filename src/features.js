@@ -17,11 +17,11 @@ import {
 import { logSettings } from './log-settings.js';
 import { clearMessages, clearMessagesCommand } from './clear-messages.js';
 import { collectServerStatistics, ensureStatisticsMembers } from './server-statistics.js';
-import { botInvite } from './guild-store.js';
+import { botInvite, isGuildOwner, withAdministratorInvite } from './guild-store.js';
 import { everyoneRoleId, memberOverwrite, roleOverwrite } from './permission-overwrites.js';
 const command = name => new SlashCommandBuilder().setName(name);
-const adminCommand = name => command(name).setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).setDMPermission(false);
-const moderationCommand = (name, permission) => command(name).setDefaultMemberPermissions(permission).setDMPermission(false);
+const adminCommand = name => command(name).setDMPermission(false);
+const moderationCommand = name => command(name).setDMPermission(false);
 const moderationUser = option => option.setName('uzytkownik').setDescription('Użytkownik').setRequired(true);
 const moderationReason = option => option.setName('powod').setDescription('Powód').setMaxLength(400);
 const moderationMinutes = option => option.setName('minuty').setDescription('Czas od 1 do 40320 minut').setMinValue(1).setMaxValue(40320).setRequired(true);
@@ -56,11 +56,11 @@ export const featureCommands = [
     .addUserOption(moderationUser)
     .addIntegerOption(moderationMinutes)
     .addStringOption(moderationReason),
-  moderationCommand('mute', PermissionFlagsBits.ModerateMembers).setDescription('Wycisza użytkownika na określony czas.')
+  moderationCommand('mute').setDescription('Wycisza użytkownika na określony czas.')
     .addUserOption(moderationUser)
     .addIntegerOption(moderationMinutes)
     .addStringOption(moderationReason),
-  moderationCommand('unmute', PermissionFlagsBits.ModerateMembers).setDescription('Zdejmuje wyciszenie użytkownika.')
+  moderationCommand('unmute').setDescription('Zdejmuje wyciszenie użytkownika.')
     .addUserOption(moderationUser)
     .addStringOption(moderationReason),
   adminCommand('moderacja-kick').setDescription('Wyrzuca użytkownika z serwera.')
@@ -69,11 +69,11 @@ export const featureCommands = [
   adminCommand('moderacja-ban').setDescription('Banuje użytkownika na serwerze.')
     .addUserOption(moderationUser)
     .addStringOption(moderationReason),
-  moderationCommand('ban', PermissionFlagsBits.BanMembers).setDescription('Banuje użytkownika na serwerze.')
+  moderationCommand('ban').setDescription('Banuje użytkownika na serwerze.')
     .addUserOption(moderationUser)
     .addStringOption(moderationReason)
     .addIntegerOption(o => o.setName('usun-wiadomosci').setDescription('Usuń wiadomości z ostatnich dni (0–7)').setMinValue(0).setMaxValue(7)),
-  moderationCommand('unban', PermissionFlagsBits.BanMembers).setDescription('Zdejmuje bana z użytkownika po ID.')
+  moderationCommand('unban').setDescription('Zdejmuje bana z użytkownika po ID.')
     .addStringOption(o => o.setName('id').setDescription('ID zbanowanego użytkownika').setRequired(true).setMinLength(17).setMaxLength(20))
     .addStringOption(moderationReason),
   adminCommand('moderacja-ostrzegaj').setDescription('Zapisuje ostrzeżenie użytkownika.')
@@ -179,7 +179,7 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
   }
 
   function manager(interaction) {
-    return Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
+    return isGuildOwner(interaction) || Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
       interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) ||
       (cfg.staffRoleId && interaction.member?.roles?.cache?.has?.(cfg.staffRoleId)));
   }
@@ -435,7 +435,7 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
     if (name.startsWith('ekonomia-')) return economyCommand(interaction, name);
     if (name === 'statystyki-kanaly') {
       if (!interaction.guild) return reply(interaction, 'Ta komenda działa tylko na serwerze Discord.');
-      if (!manager(interaction) || !interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels)) {
+      if (!isGuildOwner(interaction) && (!manager(interaction) || !interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels))) {
         return reply(interaction, '⛔ Potrzebujesz uprawnienia Zarządzanie kanałami oraz Zarządzanie serwerem.');
       }
       await defer(interaction);
@@ -558,7 +558,7 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
       if (!await ensureManager(interaction)) return true;
       const channel = interaction.options.getChannel('kanal', true);
       const permissions = channel.permissionsFor(interaction.guild.members.me ?? await interaction.guild.members.fetchMe());
-      if (!permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) return reply(interaction, 'Bot potrzebuje na tym kanale: Wyświetlanie kanału, Wysyłanie wiadomości i Osadzanie linków.');
+      if (!permissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) return reply(interaction, withAdministratorInvite('Bot potrzebuje na tym kanale: Wyświetlanie kanału, Wysyłanie wiadomości i Osadzanie linków.', interaction, cfg.clientId));
       await featureStore.update(state => { state.logChannelId = channel.id; state.logging = { ...logSettings(state), enabled: true, categoryId: channel.parentId }; });
       await log(interaction.guild, '📜 Logi skonfigurowane', `Kanał logów ustawił <@${interaction.user.id}>.`);
       return reply(interaction, `✅ Logi będą wysyłane na <#${channel.id}>.`);
@@ -605,7 +605,7 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
       const role = interaction.options.getRole('rola', true);
       const bot = interaction.guild.members.me ?? await interaction.guild.members.fetchMe();
       if (role.managed || !bot.permissions.has(PermissionFlagsBits.ManageRoles) || role.position >= bot.roles.highest.position) {
-        return reply(interaction, 'Bot musi mieć Zarządzanie rolami, a rola weryfikacji musi być niżej niż rola bota.');
+        return reply(interaction, withAdministratorInvite('Bot musi mieć Zarządzanie rolami, a rola weryfikacji musi być niżej niż rola bota.', interaction, cfg.clientId));
       }
       const verifySettings = featureStore.snapshot().verification;
       const buttonLabel = verifySettings.buttonLabel || 'Zweryfikuj się';

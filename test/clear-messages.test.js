@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Collection, MessageFlags, PermissionFlagsBits } from 'discord.js';
+import { Collection, MessageFlags } from 'discord.js';
 import { clearMessages, clearMessagesCommand } from '../src/clear-messages.js';
 import { featureCommands, isFeatureCommand } from '../src/features.js';
 
@@ -14,10 +14,11 @@ function fixture() {
   return f;
 }
 
-test('komenda jest zarejestrowana z limitem i domyślnym uprawnieniem', () => {
+test('komenda jest zarejestrowana z limitem i bez bramki Discorda', () => {
   const json = clearMessagesCommand.toJSON();
   assert.ok(isFeatureCommand('wyczysc')); assert.ok(featureCommands.includes(clearMessagesCommand));
-  assert.equal(json.default_member_permissions, String(PermissionFlagsBits.ManageMessages));
+  assert.equal(json.default_member_permissions ?? null, null);
+  assert.equal(json.dm_permission, false);
   assert.equal(json.options[0].min_value, 1); assert.equal(json.options[0].max_value, 100);
 });
 test('usuwa nowe wiadomości, pomija stare, raportuje wynik i zapisuje log', async () => {
@@ -40,5 +41,5 @@ test('pusty lub stary zbiór nie wywołuje usuwania ani logu sukcesu', async () 
   const f = fixture(); f.messages.delete('new'); await f.run(); assert.deepEqual(f.deleted, []); assert.equal(f.logs.length, 0); assert.match(f.replies[0].content, /Usunięto \*\*0\*\*/);
 });
 test('błąd Discorda daje prywatną odpowiedź bez fałszywego sukcesu', async () => {
-  const f = fixture(); f.channel.messages.fetch = async () => { throw new Error('Missing permissions'); }; await f.run(); assert.match(f.replies[0].content, /Nie udało/); assert.equal(f.logs.length, 0);
+  const f = fixture(); f.interaction.applicationId = '123456789012345678'; f.channel.messages.fetch = async () => { throw Object.assign(new Error('Missing permissions'), { code: 50013 }); }; await f.run(); assert.match(f.replies[0].content, /Nie udało/); assert.match(f.replies[0].content, /permissions=8/); assert.equal(f.logs.length, 0);
 });
