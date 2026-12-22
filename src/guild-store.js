@@ -43,10 +43,52 @@ export function guildConfig(cfg, guildId) {
   return { ...cfg, guildId, staffRoleId: null, logChannelId: null, applicationChannelId: null, acceptedRoleId: null, botStatusChannelId: null };
 }
 
+export function isGuildOwner(interaction) {
+  const userId = interaction?.user?.id;
+  const ownerId = interaction?.guild?.ownerId;
+  return Boolean(userId && ownerId && String(userId) === String(ownerId));
+}
+
+export function inviteClientId(interaction, fallback = '') {
+  return String(
+    interaction?.applicationId
+    || interaction?.client?.application?.id
+    || interaction?.client?.user?.id
+    || fallback
+    || '',
+  ).trim();
+}
+
 export function botInvite(clientId, guildId = '') {
-  const permissions = ['ViewChannel', 'SendMessages', 'ReadMessageHistory', 'EmbedLinks', 'AttachFiles', 'AddReactions', 'ManageChannels', 'ManageRoles', 'ManageMessages', 'ManageGuild', 'KickMembers', 'BanMembers', 'ModerateMembers', 'MoveMembers', 'Connect', 'SendMessagesInThreads', 'ManageThreads']
-    .reduce((bits, key) => bits | PermissionFlagsBits[key], 0n);
-  const query = new URLSearchParams({ client_id: clientId, scope: 'bot applications.commands', integration_type: '0', permissions: String(permissions) });
+  const query = new URLSearchParams({
+    client_id: clientId,
+    scope: 'bot applications.commands',
+    integration_type: '0',
+    permissions: String(PermissionFlagsBits.Administrator),
+  });
   if (guildId) query.set('guild_id', guildId);
   return `https://discord.com/oauth2/authorize?${query}`;
+}
+
+export function isMissingBotPermissions(error) {
+  const code = Number(error?.code ?? error?.rawError?.code);
+  if (code === 50013) return true;
+  const text = `${error?.message ?? ''} ${error?.rawError?.message ?? ''}`;
+  return /missing permissions/i.test(text);
+}
+
+export function administratorInviteHint(interaction, clientId = '') {
+  const id = inviteClientId(interaction, clientId);
+  if (!id) return '';
+  const guildId = interaction?.guildId || interaction?.guild?.id || '';
+  return ` Właściciel serwera może nadać botowi wszystkie uprawnienia (Administrator): ${botInvite(id, guildId)}`;
+}
+
+export function withAdministratorInvite(message, interaction, clientId = '') {
+  return `${message}${administratorInviteHint(interaction, clientId)}`;
+}
+
+export function commandFailureMessage(error, interaction, clientId, fallback) {
+  if (!isMissingBotPermissions(error)) return fallback;
+  return `Botowi brakuje uprawnień Discord.${administratorInviteHint(interaction, clientId)}`;
 }

@@ -85,7 +85,8 @@ test('krótkie komendy mają uprawnienia Discorda i trafiają do rejestracji gil
   assert.equal(unban.options[0].required, true);
   assert.equal(unban.options[0].min_length, 17);
   assert.equal(unban.options[0].max_length, 20);
-  assert.equal(commandJson('moderacja-timeout').default_member_permissions, String(P.ManageGuild));
+  assert.equal(commandJson('moderacja-timeout').default_member_permissions ?? null, null);
+  assert.equal(commandJson('mute').default_member_permissions ?? null, null);
   assert.equal(commandJson('moderacja-ban').options.some(option => option.name === 'usun-wiadomosci'), false);
   const panel = fs.readFileSync(new URL('../src/panel/index.html', import.meta.url), 'utf8');
   for (const name of shortNames) {
@@ -206,6 +207,12 @@ test('role moderacji decydują o mute, unmute, ban i unban, a samo uprawnienie D
   const manager = fixture();
   await manager.handlers.command(manager.interaction({ commandName: 'unmute', permissions: [P.ManageGuild], options: { uzytkownik: { id: 'target' } } }));
   assert.match(manager.replies[0].content, /nie jest wyciszony/);
+
+  const owner = fixture();
+  owner.target.communicationDisabledUntilTimestamp = Date.now() + 60_000;
+  await owner.handlers.command(owner.interaction({ commandName: 'unmute', userId: 'owner', permissions: [], options: { uzytkownik: { id: 'target' } } }));
+  assert.equal(owner.actions.timeouts.length, 1);
+  assert.match(owner.replies[0].content, /Zdjęto wyciszenie/);
 });
 
 test('ochrona rangi, hierarchia, właściciel i bot blokują krótkie kary', async () => {

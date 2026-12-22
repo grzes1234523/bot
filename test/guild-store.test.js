@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Collection, PermissionFlagsBits } from 'discord.js';
 import { FeatureStore, initialState } from '../src/feature-store.js';
-import { guildStore, guildConfig, botInvite } from '../src/guild-store.js';
+import { guildStore, guildConfig, botInvite, commandFailureMessage, isGuildOwner } from '../src/guild-store.js';
 import { createGuildRuntimes } from '../src/guild-runtime.js';
 import { createGuildApplicationStores } from '../src/guild-applications.js';
 import { ApplicationStore } from '../src/store.js';
@@ -66,12 +66,26 @@ test('formularze rekrutacji tego samego użytkownika nie przechodzą pomiędzy s
   await f.runtimes.get(second).recruitment.button({ ...interaction(second), customId: `recruitment:form-next:2:${token}` });
   assert.equal(modals.length, 1); assert.match(replies[0], /wygasł/);
 });
-test('zaproszenie zawiera scope komend, uprawnienia modułów i wybrany serwer bez Administratora', () => {
+test('zaproszenie żąda Administratora, scope komend i wybranego serwera', () => {
   const link = new URL(botInvite('123456789012345678', second));
   assert.equal(link.searchParams.get('guild_id'), second); assert.equal(link.searchParams.get('scope'), 'bot applications.commands');
-  const bits = BigInt(link.searchParams.get('permissions'));
-  assert.equal(bits & PermissionFlagsBits.Administrator, 0n); assert.ok(bits & PermissionFlagsBits.ManageMessages);
+  assert.equal(link.searchParams.get('integration_type'), '0');
+  assert.equal(link.searchParams.get('permissions'), String(PermissionFlagsBits.Administrator));
+  assert.equal(link.searchParams.get('permissions'), '8');
+  const reauth = new URL(botInvite('123456789012345678'));
+  assert.equal(reauth.searchParams.get('permissions'), '8'); assert.equal(reauth.searchParams.get('guild_id'), null);
   assert.equal(guildConfig({ guildId: main, staffRoleId: 'admin', logChannelId: 'log' }, second).staffRoleId, null);
+});
+test('błąd 50013 dokłada link ponownej autoryzacji Administratora, a właściciel jest rozpoznawany po ownerId', () => {
+  const interaction = { guildId: second, guild: { id: second, ownerId: 'owner' }, user: { id: 'owner' }, applicationId: '123456789012345678' };
+  assert.equal(isGuildOwner(interaction), true);
+  assert.equal(isGuildOwner({ ...interaction, user: { id: 'member' } }), false);
+  const denied = Object.assign(new Error('Missing Permissions'), { code: 50013 });
+  const message = commandFailureMessage(denied, interaction, '123456789012345678', 'fallback');
+  assert.match(message, /brakuje uprawnień/);
+  assert.match(message, /permissions=8/);
+  assert.match(message, new RegExp(`guild_id=${second}`));
+  assert.equal(commandFailureMessage(new Error('inny błąd'), interaction, '123456789012345678', 'fallback'), 'fallback');
 });
 
 test('konfiguracja rekrutacji zapisuje kanał i rolę wyłącznie wybranego serwera', async t => {

@@ -118,7 +118,7 @@ test('komendy gildii mają unikalne, poprawne nazwy i mieszczą się w limicie D
     assertDescription(payload.description, payload.name);
     assert.ok(payload.type == null || payload.type === 1, payload.name);
     if (payload.dm_permission != null) assert.equal(typeof payload.dm_permission, 'boolean', payload.name);
-    if (payload.default_member_permissions != null) assert.match(String(payload.default_member_permissions), /^\d+$/, payload.name);
+    assert.equal(payload.default_member_permissions ?? null, null, payload.name);
     assertOptions(payload.options, payload.name, true);
   }
   for (const name of ['rozbuduj-serwer', 'rekrutacja-panel', 'wyczysc', 'mute', 'ban', 'level', 'powitanie-ustaw', 'pozegnanie-ustaw', 'zabawa', 'aktualizacja', 'ticket', 'ticket-admin', 'embed']) {

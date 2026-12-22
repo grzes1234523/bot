@@ -18,7 +18,7 @@ Bot Discord oparty na discord.js: rekrutacja, statystyki, ekonomia, auto kanały
 4. Jako administracja wykonaj `/rekrutacja-panel` na wybranym kanale.
 5. Po aktualizacji ze starszej wersji opublikuj **nowy panel** `/rekrutacja-panel`, aby gracze zobaczyli tekst o 15 pytaniach. Stare panele z działającym przyciskiem uruchomią również nowy 3-etapowy proces.
 
-**Uprawnienia bota:** `View Channel`, `Send Messages`, `Embed Links`, `Manage Roles` (do nadawania roli), dostęp do kanału podań. Zaproś bota ze scope `bot` oraz `applications.commands`. Rola bota musi znajdować się **wyżej** niż `ACCEPTED_ROLE_ID`.
+**Uprawnienia bota:** zaproś bota linkiem z panelu, komendą `/zapros` albo trasą `/invite`. Link żąda uprawnienia **Administrator** (`permissions=8`) oraz scope `bot applications.commands`, żeby bot dostał wszystkie uprawnienia Discord. Rola bota musi znajdować się **wyżej** niż `ACCEPTED_ROLE_ID`. Komendy slash są widoczne w pickerze `/`; uprawnienia administracyjne i moderacyjne sprawdza bot w trakcie obsługi, a właściciel serwera zawsze może je uruchomić.
 
 Jeśli włączysz statystyki statusu członków, w Discord Developer Portal → Bot włącz uprzywilejowane **Server Members Intent** i **Presence Intent**. Kod używa tych intencji; Discord może odmówić połączenia, jeśli nie są dozwolone w ustawieniach aplikacji.
 

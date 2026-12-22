@@ -6,12 +6,14 @@ import { KeyedLock } from './lock.js';
 import { FormSessions } from './form-sessions.js';
 import { QUESTION_STAGES, validateStepAnswers } from './questions.js';
 import { labels, panelEmbed, panelButtons, reviewEmbeds, reviewButtons, applicationModal, decisionModal, nextStepButtons, confirmDeleteButtons } from './embeds.js';
+import { isGuildOwner, withAdministratorInvite } from './guild-store.js';
 
 export function createRecruitmentHandlers({ client, cfg, store, featureStore, reportFailure }) {
 const locks = new KeyedLock(), formSessions = new FormSessions(), deleteConfirmations = new Map();
 const errorMessage = 'Nie udało się wykonać operacji. Spróbuj ponownie lub skontaktuj się z administracją.';
 const appId = value => String(value ?? '').trim().toUpperCase();
 function staffAllowed(interaction) {
+  if (isGuildOwner(interaction)) return true;
   if (interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
       interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return true;
   if (!cfg.staffRoleId) return false;
@@ -99,7 +101,7 @@ async function assignRole(guild, userId) {
     if (role.managed) return { assigned: false, message: 'Rola jest zarządzana przez integrację.' };
     const bot = guild.members.me ?? await guild.members.fetchMe();
     if (!bot.permissions.has(PermissionFlagsBits.ManageRoles)) {
-      return { assigned: false, message: 'Bot nie ma uprawnienia Zarządzanie rolami.' };
+      return { assigned: false, message: withAdministratorInvite('Bot nie ma uprawnienia Zarządzanie rolami.', { guildId: guild.id, applicationId: cfg.clientId }, cfg.clientId) };
     }
     if (role.position >= bot.roles.highest.position) {
       return { assigned: false, message: 'Rola docelowa jest zbyt wysoko w hierarchii. Przesuń rolę bota ponad nią.' };
@@ -208,7 +210,7 @@ async function submit(interaction, answers, expanded = true) {
     } catch (error) {
       reportFailure('Nie udało się wysłać podania na kanał', error);
       await store.removeUnsent(id).catch(cleanupError => reportFailure('Błąd cofania podania', cleanupError));
-      return privateReply(interaction, '❌ Nie udało się opublikować podania. Sprawdź uprawnienia bota i spróbuj ponownie.');
+      return privateReply(interaction, withAdministratorInvite('❌ Nie udało się opublikować podania. Sprawdź uprawnienia bota i spróbuj ponownie.', interaction, cfg.clientId));
     }
     await store.update(id, value => { value.reviewMessageId = message.id; });
     await logEvent(interaction.guild, '📨 Nowe podanie', `ID: **${id}**\nKandydat: <@${app.userId}>\nStanowisko: ${app.position}`);
@@ -217,7 +219,7 @@ async function submit(interaction, answers, expanded = true) {
 }
 
 function cleanupAllowed(interaction) {
-  return Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
+  return isGuildOwner(interaction) || Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
     interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild));
 }
 
@@ -305,13 +307,13 @@ async function confirmDelete(interaction, action, token) {
 async function handleCommand(interaction) {
   const name = interaction.commandName;
   if (name === 'rekrutacja-ustaw') {
-    if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return privateReply(interaction, 'Wymagane uprawnienie Zarządzanie serwerem.');
+    if (!isGuildOwner(interaction) && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return privateReply(interaction, 'Wymagane uprawnienie Zarządzanie serwerem.');
     await privateAck(interaction);
     const channel = interaction.options.getChannel('kanal', true), role = interaction.options.getRole('rola', true);
     const staff = interaction.options.getRole('obsluga'), logs = interaction.options.getChannel('logi');
     const bot = interaction.guild.members.me ?? await interaction.guild.members.fetchMe();
     const channelPermission = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.ReadMessageHistory];
-    if (channel.guildId !== interaction.guildId || !channel.permissionsFor(bot)?.has(channelPermission) || (logs && (logs.guildId !== interaction.guildId || !logs.permissionsFor(bot)?.has(channelPermission)))) return privateReply(interaction, 'Bot potrzebuje dostępu do kanałów, wysyłania wiadomości, linków i historii.');
+    if (channel.guildId !== interaction.guildId || !channel.permissionsFor(bot)?.has(channelPermission) || (logs && (logs.guildId !== interaction.guildId || !logs.permissionsFor(bot)?.has(channelPermission)))) return privateReply(interaction, withAdministratorInvite('Bot potrzebuje dostępu do kanałów, wysyłania wiadomości, linków i historii.', interaction, cfg.clientId));
     if (role.guild.id !== interaction.guildId || role.managed || role.id === interaction.guildId || !role.editable) return privateReply(interaction, 'Wybierz rolę, którą bot może nadawać (poniżej roli bota).');
     if (staff && (staff.guild.id !== interaction.guildId || staff.id === interaction.guildId || staff.managed)) return privateReply(interaction, 'Wybierz dostępną rolę obsługi inną niż @everyone.');
     await featureStore.update(state => { state.recruitment = { ...(state.recruitment ?? {}), applicationChannelId: channel.id, acceptedRoleId: role.id, staffRoleId: staff?.id ?? null, logChannelId: logs?.id ?? null }; });

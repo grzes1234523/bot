@@ -1,4 +1,5 @@
 import { ChannelType, EmbedBuilder, SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
+import { isGuildOwner } from './guild-store.js';
 import { loadReleases } from './changelog-releases.js';
 import { everyoneRoleId, loadGuildRoles, memberOverwrite, roleIsOnGuild, roleOverwrite } from './permission-overwrites.js';
 
@@ -167,7 +168,6 @@ export async function publishGuildChangelog(guild, featureStore, logOrOptions = 
 
 export const changelogCommands = [
   new SlashCommandBuilder().setName('aktualizacja').setDescription('Dodaj wpis do historii zmian bota i strony')
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addStringOption(option => option.setName('typ').setDescription('Rodzaj zmiany').setRequired(true)
       .addChoices({name:'Dodano',value:'dodano'},{name:'Zmieniono',value:'zmieniono'},{name:'Usunięto',value:'usunieto'}))
     .addStringOption(option => option.setName('obszar').setDescription('Czego dotyczy zmiana').setRequired(true)
@@ -176,7 +176,7 @@ export const changelogCommands = [
 ];
 
 export async function handleChangelogCommand(interaction, featureStore) {
-  if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+  if (!isGuildOwner(interaction) && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
     return interaction.reply({ content:'Tylko osoby z uprawnieniem Zarządzanie serwerem mogą publikować aktualizacje.', flags:MessageFlags.Ephemeral });
   }
   const type=interaction.options.getString('typ',true);
