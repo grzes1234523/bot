@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { ChannelType, EmbedBuilder, SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { isGuildOwner } from './guild-store.js';
 import { loadReleases } from './changelog-releases.js';
@@ -6,6 +9,9 @@ import { everyoneRoleId, loadGuildRoles, memberOverwrite, roleIsOnGuild, roleOve
 export const CHANGELOG_CHANNEL_NAME = 'informacja-bot';
 export const DEFAULT_CHANGELOG_CHANNEL_ID = '1570530877379977296';
 const SECTION_LABELS = [['zmienione', 'Zmienione'], ['dodane', 'Dodane'], ['usuniete', 'Usunięte']];
+const SHA_RE = /^[0-9a-f]{7,40}$/i;
+const TYPE_LABELS = { dodano: 'Dodano', zmieniono: 'Zmieniono', usunieto: 'Usunięto' };
+const AREA_LABELS = { bot: 'Bot Discord', strona: 'Strona internetowa' };
 
 export function resolveChangelogChannelId(guildId, { primaryGuildId, channelId } = {}) {
   if (!primaryGuildId || String(guildId) !== String(primaryGuildId)) return '';
@@ -68,6 +74,58 @@ function canPost(channel, me) {
   return channel.permissionsFor?.(me)?.has?.([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks]) !== false;
 }
 
+function isoDate(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? new Date().toISOString().slice(0, 10) : date.toISOString().slice(0, 10);
+}
+
+function gitLogHead(cwd = process.cwd()) {
+  if (!fs.existsSync(path.join(cwd, '.git'))) return null;
+  try {
+    const raw = execFileSync('git', ['log', '-1', '--format=%H%x1f%s%x1f%cI'], {
+      cwd, encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    const [sha, subject, committedAt] = raw.split('\x1f');
+    if (!SHA_RE.test(sha || '')) return null;
+    return { sha: sha.toLowerCase(), subject: String(subject || '').trim(), date: isoDate(committedAt) };
+  } catch {
+    return null;
+  }
+}
+
+export function resolveDeployInfo(env = process.env, { cwd = process.cwd(), gitLog = gitLogHead } = {}) {
+  const envSha = String(env.RENDER_GIT_COMMIT || env.SOURCE_VERSION || env.GIT_COMMIT || '').trim();
+  const branch = String(env.RENDER_GIT_BRANCH || env.GIT_BRANCH || '').trim();
+  const git = typeof gitLog === 'function' ? gitLog(cwd) : null;
+  const sha = SHA_RE.test(envSha) ? envSha.toLowerCase() : git?.sha;
+  if (!sha) return null;
+  const short = sha.slice(0, 7);
+  return {
+    sha,
+    shortSha: short,
+    branch: branch || '',
+    subject: String(git?.subject || env.RENDER_GIT_COMMIT_MESSAGE || '').trim(),
+    date: git?.date || isoDate(new Date()),
+    id: `deploy-${short}`,
+  };
+}
+
+export function deployRelease(info) {
+  const short = info.shortSha || String(info.sha || '').slice(0, 7);
+  const subject = String(info.subject || '').trim().slice(0, 240);
+  const added = subject
+    ? `Wdrożono commit ${short}: ${subject}`
+    : `Wdrożono wersję ${String(info.date || '').replaceAll('-', '.')} (${short}).`;
+  return {
+    id: info.id || `deploy-${short}`,
+    version: short,
+    date: info.date || isoDate(new Date()),
+    zmienione: info.branch ? [`Gałąź wdrożenia: ${info.branch}.`] : [],
+    dodane: [added.slice(0, 300)],
+    usuniete: [],
+  };
+}
+
 export function changelogEmbed(release, publishedAt = new Date()) {
   const entry = typeof release.version === 'string' && Array.isArray(release.zmienione) ? release : loadReleases([release])[0];
   const when = publishedAt instanceof Date ? publishedAt : new Date(publishedAt);
@@ -79,6 +137,55 @@ export function changelogEmbed(release, publishedAt = new Date()) {
     .addFields(...SECTION_LABELS.map(([key, name]) => ({ name, value: field(entry[key]) })))
     .setFooter({ text: 'informacja-bot' })
     .setTimestamp(Number.isNaN(when.getTime()) ? new Date() : when);
+}
+
+export function manualChangelogEmbed(entry, publishedAt = new Date()) {
+  const when = publishedAt instanceof Date ? publishedAt : new Date(publishedAt);
+  const type = TYPE_LABELS[entry?.type] || 'Aktualizacja';
+  const area = AREA_LABELS[entry?.area] || 'Projekt';
+  return new EmbedBuilder()
+    .setColor(0x9d5cff)
+    .setTitle(`Aktualizacja • ${type}`.slice(0, 256))
+    .setDescription(String(entry?.description || '').slice(0, 4096) || '—')
+    .addFields(
+      { name: 'Rodzaj', value: type, inline: true },
+      { name: 'Obszar', value: area, inline: true },
+    )
+    .setFooter({ text: 'informacja-bot' })
+    .setTimestamp(Number.isNaN(when.getTime()) ? new Date() : when);
+}
+
+function isTextChannel(channel, guild) {
+  return channel?.type === ChannelType.GuildText && (!channel.guildId || channel.guildId === guild.id);
+}
+
+async function fetchConfiguredChannel(guild, configuredId) {
+  const fetched = await guild.channels?.fetch?.(configuredId).catch(() => null);
+  if (isTextChannel(fetched, guild)) return fetched;
+  const cached = guild.channels?.cache?.get?.(configuredId) ?? null;
+  return isTextChannel(cached, guild) ? cached : null;
+}
+
+async function listGuildChannels(guild) {
+  const cache = guild.channels?.cache;
+  const cached = [...(cache?.values?.() ?? [])];
+  if (cached.some(channel => channel?.type === ChannelType.GuildText && String(channel.name || '').toLowerCase() === CHANGELOG_CHANNEL_NAME)) {
+    return cached;
+  }
+  if (typeof guild.channels?.fetch === 'function') {
+    const fetched = await guild.channels.fetch().catch(() => null);
+    if (fetched?.values) return [...fetched.values()];
+  }
+  return cached;
+}
+
+async function usableChannel(channel, guild, me, staffRoleId, roles, log, label, missingMessage) {
+  await restrictToAdmins(channel, guild, me, staffRoleId, roles, log, label);
+  if (!canPost(channel, me)) {
+    log(missingMessage);
+    return null;
+  }
+  return channel;
 }
 
 export async function ensureChangelogChannel(guild, logOrOptions = console.error) {
@@ -93,27 +200,17 @@ export async function ensureChangelogChannel(guild, logOrOptions = console.error
   const { roles } = await loadGuildRoles(guild);
   const configuredId = resolveChangelogChannelId(guild?.id, options);
   if (configuredId) {
-    const channel = await guild.channels?.fetch?.(configuredId).catch(() => null);
-    if (channel?.type === ChannelType.GuildText && (!channel.guildId || channel.guildId === guild.id)) {
-      await restrictToAdmins(channel, guild, me, options.staffRoleId, roles, log, label);
-      if (!canPost(channel, me)) {
-        log(`Kanał ${configuredId} na ${label} istnieje, ale bot nie może wysyłać wiadomości.`);
-        return null;
-      }
-      return channel;
+    const channel = await fetchConfiguredChannel(guild, configuredId);
+    if (channel) {
+      return usableChannel(channel, guild, me, options.staffRoleId, roles, log, label,
+        `Kanał ${configuredId} na ${label} istnieje, ale bot nie może wysyłać wiadomości.`);
     }
     log(`CHANGELOG_CHANNEL_ID ${configuredId} nie jest kanałem tekstowym na ${label}. Używam kanału informacja-bot.`);
   }
-  let channels = guild.channels?.cache;
-  if (!channels?.values && guild.channels?.fetch) channels = await guild.channels.fetch().catch(() => null);
-  const existing = [...(channels?.values?.() ?? [])].find(channel => channel?.type === ChannelType.GuildText && String(channel.name || '').toLowerCase() === CHANGELOG_CHANNEL_NAME);
+  const existing = (await listGuildChannels(guild)).find(channel => channel?.type === ChannelType.GuildText && String(channel.name || '').toLowerCase() === CHANGELOG_CHANNEL_NAME);
   if (existing) {
-    await restrictToAdmins(existing, guild, me, options.staffRoleId, roles, log, label);
-    if (!canPost(existing, me)) {
-      log(`Kanał informacja-bot na ${label} istnieje, ale bot nie może wysyłać wiadomości.`);
-      return null;
-    }
-    return existing;
+    return usableChannel(existing, guild, me, options.staffRoleId, roles, log, label,
+      `Kanał informacja-bot na ${label} istnieje, ale bot nie może wysyłać wiadomości.`);
   }
   if (!me.permissions?.has?.(PermissionFlagsBits.ManageChannels)) {
     log(`Brak uprawnienia Zarządzanie kanałami na ${label}. Nie utworzono kanału informacja-bot.`);
@@ -139,6 +236,32 @@ function postedReleaseIds(record, channel) {
   return [];
 }
 
+async function rememberPosts(featureStore, guildId, channel, ids) {
+  await featureStore.update(state => {
+    state.changelogPosts ??= {};
+    const current = postedReleaseIds(state.changelogPosts[guildId], channel);
+    state.changelogPosts[guildId] = { channelId: channel.id, ids: [...new Set([...current, ...ids])] };
+  });
+}
+
+function deployFromOptions(options) {
+  if (options.deploy === null || options.deploy === false) return null;
+  if (options.deploy && typeof options.deploy === 'object') {
+    const sha = String(options.deploy.sha || options.deploy.shortSha || '').trim();
+    if (!sha) return null;
+    const short = (options.deploy.shortSha || sha).slice(0, 7).toLowerCase();
+    return {
+      sha,
+      shortSha: short,
+      branch: String(options.deploy.branch || '').trim(),
+      subject: String(options.deploy.subject || '').trim(),
+      date: options.deploy.date || isoDate(new Date()),
+      id: options.deploy.id || `deploy-${short}`,
+    };
+  }
+  return resolveDeployInfo(options.env ?? process.env, { cwd: options.cwd, gitLog: options.gitLog });
+}
+
 export async function publishGuildChangelog(guild, featureStore, logOrOptions = console.error) {
   const options = changelogOptions(logOrOptions);
   const log = options.log;
@@ -151,12 +274,17 @@ export async function publishGuildChangelog(guild, featureStore, logOrOptions = 
       .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
     for (const release of pending) {
       await channel.send({ embeds: [changelogEmbed(release, new Date())] });
-      await featureStore.update(state => {
-        state.changelogPosts ??= {};
-        const current = postedReleaseIds(state.changelogPosts[guild.id], channel);
-        state.changelogPosts[guild.id] = { channelId: channel.id, ids: [...new Set([...current, release.id])] };
-      });
+      await rememberPosts(featureStore, guild.id, channel, [release.id]);
       posted.push(release.id);
+      known.add(release.id);
+    }
+    const deploy = deployFromOptions(options);
+    if (deploy?.id && !known.has(deploy.id)) {
+      if (posted.length === 0) {
+        await channel.send({ embeds: [changelogEmbed(deployRelease(deploy), new Date())] });
+        posted.push(deploy.id);
+      }
+      await rememberPosts(featureStore, guild.id, channel, [deploy.id]);
     }
     return { posted };
   } catch (error) {
@@ -165,9 +293,21 @@ export async function publishGuildChangelog(guild, featureStore, logOrOptions = 
   }
 }
 
+export function canPublishChangelog(interaction, staffRoleId) {
+  if (isGuildOwner(interaction)) return true;
+  if (interaction.memberPermissions?.has?.(PermissionFlagsBits.Administrator)) return true;
+  if (interaction.memberPermissions?.has?.(PermissionFlagsBits.ManageGuild)) return true;
+  const roles = interaction.member?.roles?.cache;
+  return Boolean(staffRoleId && (roles?.has?.(staffRoleId) || roles?.has?.(String(staffRoleId))));
+}
+
+async function respondChangelog(interaction, content) {
+  if (interaction.deferred || interaction.replied) return interaction.editReply({ content });
+  return interaction.reply({ content, flags: MessageFlags.Ephemeral });
+}
 
 export const changelogCommands = [
-  new SlashCommandBuilder().setName('aktualizacja').setDescription('Dodaj wpis do historii zmian bota i strony')
+  new SlashCommandBuilder().setName('aktualizacja').setDescription('Dodaj wpis do historii zmian bota i strony').setDMPermission(false)
     .addStringOption(option => option.setName('typ').setDescription('Rodzaj zmiany').setRequired(true)
       .addChoices({name:'Dodano',value:'dodano'},{name:'Zmieniono',value:'zmieniono'},{name:'Usunięto',value:'usunieto'}))
     .addStringOption(option => option.setName('obszar').setDescription('Czego dotyczy zmiana').setRequired(true)
@@ -175,9 +315,10 @@ export const changelogCommands = [
     .addStringOption(option => option.setName('opis').setDescription('Opis aktualizacji (maks. 1000 znaków)').setRequired(true).setMaxLength(1000)),
 ];
 
-export async function handleChangelogCommand(interaction, featureStore) {
-  if (!isGuildOwner(interaction) && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
-    return interaction.reply({ content:'Tylko osoby z uprawnieniem Zarządzanie serwerem mogą publikować aktualizacje.', flags:MessageFlags.Ephemeral });
+export async function handleChangelogCommand(interaction, featureStore, logOrOptions = console.error) {
+  const options = changelogOptions(logOrOptions);
+  if (!canPublishChangelog(interaction, options.staffRoleId)) {
+    return interaction.reply({ content:'Tylko właściciel, administrator, osoba z uprawnieniem Zarządzanie serwerem albo rola obsługi może publikować aktualizacje.', flags:MessageFlags.Ephemeral });
   }
   const type=interaction.options.getString('typ',true);
   const area=interaction.options.getString('obszar',true);
@@ -185,10 +326,27 @@ export async function handleChangelogCommand(interaction, featureStore) {
   if (!['dodano','zmieniono','usunieto'].includes(type) || !['bot','strona'].includes(area) || !description || description.length>1000) {
     return interaction.reply({content:'Nieprawidłowe dane aktualizacji.',flags:MessageFlags.Ephemeral});
   }
+  if (!interaction.deferred && !interaction.replied && typeof interaction.deferReply === 'function') {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => {});
+  }
+  const entry = { type, area, description, timestamp: new Date().toISOString(), authorId: interaction.user.id };
   await featureStore.update(state=>{
     state.changelog ??= {};
     const entries=Array.isArray(state.changelog[interaction.guildId])?state.changelog[interaction.guildId]:[];
-    state.changelog[interaction.guildId]=[{type,area,description,timestamp:new Date().toISOString(),authorId:interaction.user.id},...entries].slice(0,200);
+    state.changelog[interaction.guildId]=[entry,...entries].slice(0,200);
   });
-  return interaction.reply({content:'✅ Aktualizacja zapisana. Pojawi się na stronie po odświeżeniu.',flags:MessageFlags.Ephemeral});
+  let posted = false;
+  try {
+    const channel = interaction.guild ? await ensureChangelogChannel(interaction.guild, options) : null;
+    if (channel) {
+      await channel.send({ embeds: [manualChangelogEmbed(entry)] });
+      posted = true;
+    }
+  } catch (error) {
+    options.log(`Nie udało się wysłać wpisu /aktualizacja na kanał informacji: ${error.message}`);
+  }
+  const content = posted
+    ? '✅ Aktualizacja zapisana na stronie i wysłana na kanał informacji bota.'
+    : '✅ Aktualizacja zapisana. Pojawi się na stronie po odświeżeniu. Nie udało się wysłać embedu na kanał informacji bota.';
+  return respondChangelog(interaction, content);
 }

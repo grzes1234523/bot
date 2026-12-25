@@ -30,7 +30,7 @@ for(const release of releases){
   const card=document.createElement('article');card.className='release';
   const header=document.createElement('header');const h=document.createElement('h2');h.textContent=release.version||'Wersja';const time=document.createElement('time');if(release.date)time.dateTime=release.date;time.textContent=release.date||'';header.append(h,time);
   const grid=document.createElement('div');grid.className='release-grid';
-  for(const [key,label] of [['zmienione','Zmienione'],['dodane','Dodane'],['usunieto','Usunięte']]){
+  for(const [key,label] of [['zmienione','Zmienione'],['dodane','Dodane'],['usuniete','Usunięte']]){
     const section=document.createElement('section');const title=document.createElement('h3');title.textContent=label;const list=document.createElement('ul');
     const points=Array.isArray(release[key])&&release[key].length?release[key]:['—'];
     for(const point of points){const li=document.createElement('li');li.textContent=point;list.append(li);}section.append(title,list);grid.append(section);

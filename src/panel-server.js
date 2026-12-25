@@ -779,11 +779,17 @@ export function startPanelServer({ client, getApplications: rootGetApplications,
         return fs.createReadStream(path.join(PANEL_DIR, 'aktualizacje.html')).pipe(res);
       }
       if (req.method === 'GET' && route === '/aktualizacje.js') {
-        await rootFeatureStore.refresh();
-        const entries = rootFeatureStore.snapshot().changelog?.[PRIMARY_GUILD_ID] ?? [];
         const safe = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-        res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-        return res.end(`window.STREFA_RELEASES = ${safe(loadReleases())};\nwindow.STREFA_CHANGELOG = ${safe(Array.isArray(entries) ? entries : [])};`);
+        try {
+          await rootFeatureStore.refresh();
+          const entries = rootFeatureStore.snapshot().changelog?.[PRIMARY_GUILD_ID] ?? [];
+          res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+          return res.end(`window.STREFA_RELEASES = ${safe(loadReleases())};\nwindow.STREFA_CHANGELOG = ${safe(Array.isArray(entries) ? entries : [])};`);
+        } catch (error) {
+          console.error('Nie udało się wczytać aktualizacji panelu:', error.message);
+          res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+          return res.end('window.STREFA_RELEASES = [];\nwindow.STREFA_CHANGELOG = [];');
+        }
       }
       if (req.method === 'GET' && route === '/poziomy-podglad') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });

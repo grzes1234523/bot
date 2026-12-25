@@ -1,6 +1,70 @@
 /** Jedno źródło wpisów o zmianach bota i strony. Daty pochodzą z historii gita. */
 export const changelogReleases = [
   {
+    id: '2026.12.25-aktualizacja',
+    version: '2026.12.25-aktualizacja',
+    date: '2026-12-25',
+    zmienione: [
+      'Komenda /aktualizacja zapisuje wpis na stronie /aktualizacje i od razu wysyła embed na kanał informacji bota.',
+      'Kanał informacji działa także bez uprawnienia Zarządzanie kanałami, jeśli bot może już pisać na wskazanym kanale.',
+    ],
+    dodane: [
+      'Po każdym wdrożeniu bot ogłasza aktualizację na kanale informacja-bot, nawet gdy lista wersji w repozytorium nie została ręcznie uzupełniona.',
+    ],
+    usuniete: [],
+  },
+  {
+    id: '2026.12.25-dave',
+    version: '2026.12.25-dave',
+    date: '2026-12-25',
+    zmienione: [
+      'Tłumacz głosowy łączy się z kanałem głosowym z szyfrowaniem DAVE wymaganym przez Discord.',
+      '/tlumacz-glosowy dolacz sprawdza uprawnienia Zobacz kanał, Połącz i Mów oraz zwraca polski komunikat przy timeoucie albo braku dostępu.',
+    ],
+    dodane: [
+      'Obsługa DAVE: @discordjs/voice 0.19.2 oraz @snazzah/davey, żeby dołączanie do kanału głosowego nie kończyło się timeoutem.',
+    ],
+    usuniete: [],
+  },
+  {
+    id: '2026.12.25-tlumacz',
+    version: '2026.12.25-tlumacz',
+    date: '2026-12-25',
+    zmienione: [],
+    dodane: [
+      'Tłumacz tekstu i głosu w 21 językach: /tlumacz, /tlumacz-kanal i /tlumacz-glosowy.',
+      'Reakcje z flagą tłumaczą wiadomość na język danej flagi.',
+      'W panelu jest sekcja Tłumacz do reguł kanałów, mostków dwujęzycznych i domyślnych ustawień tłumacza głosowego.',
+    ],
+    usuniete: [],
+  },
+  {
+    id: '2026.12.22-rejestracja',
+    version: '2026.12.22-rejestracja',
+    date: '2026-12-22',
+    zmienione: [
+      'Wszystkie komendy slash, w tym /ticket, /ticket-admin i /embed, są rejestrowane na serwerze, więc Discord nie pokazuje duplikatów globalnych i serwerowych.',
+      'Start bota i npm run deploy czyszczą przestarzałe komendy globalne i zostawiają istniejącą komendę wejścia Activity.',
+      'Panel czyści stary komunikat błędu połączenia, gdy bot znów jest online.',
+    ],
+    dodane: [
+      'Role układu serwera dostają Administrator albo uprawnienia moderacji; role ozdobne zostają bez uprawnień.',
+    ],
+    usuniete: [],
+  },
+  {
+    id: '2026.12.22-komendy',
+    version: '2026.12.22-komendy',
+    date: '2026-12-22',
+    zmienione: [
+      'Komendy slash są widoczne w menu Discorda bez bramki default_member_permissions. Uprawnienia są sprawdzane przy użyciu komendy.',
+      'Właściciel serwera może uruchamiać komendy administracyjne także wtedy, gdy Discord nie przekaże memberPermissions.',
+      'Link zaproszenia bota prosi o uprawnienie Administrator.',
+    ],
+    dodane: [],
+    usuniete: [],
+  },
+  {
     id: '2026.12.17-uprawnienia',
     version: '2026.12.17-uprawnienia',
     date: '2026-12-17',

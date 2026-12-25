@@ -196,7 +196,7 @@ client.on(Events.InteractionCreate, async interaction => {
     return;
   }
   if (interaction.isChatInputCommand() && interaction.commandName === 'aktualizacja') {
-    try { await handleChangelogCommand(interaction, featureStore); }
+    try { await handleChangelogCommand(interaction, featureStore, { log: message => console.error(message), primaryGuildId: cfg.guildId, staffRoleId: cfg.staffRoleId, channelId: process.env.CHANGELOG_CHANNEL_ID }); }
     catch (error) { reportFailure('Błąd zapisu aktualizacji', error); if (!interaction.replied && !interaction.deferred) await interaction.reply({...failurePayload(interaction, error),flags:MessageFlags.Ephemeral}).catch(()=>{}); }
     return;
   }
