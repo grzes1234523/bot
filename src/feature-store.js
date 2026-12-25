@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { databaseEnabled, loadDocument, refreshDocument, updateDocument } from './database.js';
+import { migrateStoredLevelPaces } from './level-pace.js';
 
 export const initialState = () => ({
   levels: { guilds: {} },
@@ -40,6 +41,7 @@ export class FeatureStore {
       const parsed = JSON.parse(await fs.readFile(this.#file, 'utf8'));
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Nieprawidłowy plik modułów.');
       this.#state = this.#normalize(parsed);
+      await this.#write(this.#state);
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
       await this.#write(this.#state);
@@ -57,6 +59,7 @@ export class FeatureStore {
     const initial = initialState();
     const state = { ...initial, ...parsed };
     state.levels = { guilds: {}, ...(state.levels ?? {}) };
+    migrateStoredLevelPaces(state);
     state.economy ??= {};
     state.economyConfig = { ...initial.economyConfig, ...(state.economyConfig ?? {}) };
     state.warnings ??= {};

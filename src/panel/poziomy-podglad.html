@@ -28,19 +28,20 @@ main{max-width:760px;margin:auto;padding:36px 18px 70px}.brand{font-weight:800;l
     </div>
     <div class="profile"><span>Profil:</span><div id="avatar" class="avatar" aria-hidden="true">N</div></div>
   </div>
-  <div class="xp-row"><strong id="xp-label">0 / 100 XP</strong><strong id="level-mark">LEVEL 0</strong></div>
+  <div class="xp-row"><strong id="xp-label">0 / 50 XP</strong><strong id="level-mark">LEVEL 0</strong></div>
   <div class="track" id="progress-track" role="progressbar" aria-label="Postęp do następnego poziomu" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill" id="progress"></div></div>
   <label>Nick <input id="nickname" maxlength="32" value="NIK"></label>
   <div class="controls"><button id="add25" type="button">+25 XP</button><button id="add100" type="button">+100 XP</button><button id="reset" class="secondary" type="button">Resetuj</button></div>
   <div id="notice" class="notice" aria-live="polite"></div>
 </article>
-<p>Progi XP bota: 100 × poziom². <a href="/#module-poziomy">Wróć do ustawień poziomów</a>.</p>
+<p>Progi XP bota: 50 × poziom². <a href="/#module-poziomy">Wróć do ustawień poziomów</a>.</p>
 </main>
 <script>
 (()=>{'use strict';let xp=0;const $=id=>document.getElementById(id);
-const levelForXp=value=>Math.floor(Math.sqrt(Math.max(0,value)/100));
+const XP_LEVEL_FACTOR=50;
+const levelForXp=value=>Math.floor(Math.sqrt(Math.max(0,value)/XP_LEVEL_FACTOR));
 function render(){
-  const level=levelForXp(xp),start=100*level*level,next=100*(level+1)*(level+1),progress=xp-start,needed=next-start;
+  const level=levelForXp(xp),start=XP_LEVEL_FACTOR*level*level,next=XP_LEVEL_FACTOR*(level+1)*(level+1),progress=xp-start,needed=next-start;
   const percent=Math.max(0,Math.min(100,Math.floor(progress/needed*100)));
   $('level').textContent=String(level);
   $('xp-label').textContent=`${progress} / ${needed} XP`;
