@@ -1,6 +1,21 @@
 /** Jedno źródło wpisów o zmianach bota i strony. Daty pochodzą z historii gita. */
 export const changelogReleases = [
   {
+    id: '2026.12.25-ochrona-logow',
+    version: '2026.12.25-ochrona-logow',
+    date: '2026-12-25',
+    zmienione: [
+      'Kanały logów są chronione przed cichym usuwaniem: bot archiwizuje wpisy, odtwarza skasowane wiadomości i zapisuje trwały ślad w PostgreSQL.',
+    ],
+    dodane: [
+      'Automatyczne przywracanie usuniętych logów z oznaczeniem ♻️ Przywrócono usunięty log oraz ponowne przywracanie, gdy ktoś skasuje już odtworzoną wiadomość.',
+      'Zapis zdarzeń usunięcia z Audit Log Discorda (kto, kiedy, kanał) oraz alert PV wyłącznie do skonfigurowanych odbiorców, domyślnie 972398414102953994.',
+      'Kopia każdego logu i incydentu na kanał zapasowy 1586162826152779826 (zapasz_logi), z wyszukiwaniem po nazwie i niezależnym eksportem NAS.',
+      'Sekcja ochrony logów w panelu WWW: przywracanie, kanał zapasowy, odbiorcy PV, webhook NAS i lista ostatnich usunięć.',
+    ],
+    usuniete: [],
+  },
+  {
     id: '2026.12.25-poziomy',
     version: '2026.12.25-poziomy',
     date: '2026-12-25',

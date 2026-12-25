@@ -14,6 +14,8 @@ import { LANGUAGE_CHOICES, translatorSnapshot } from './translator-languages.js'
 import { saveTranslatorPanel } from './translator.js';
 import { sttConfigured, sttMissingNote, translationProviders } from './translate.js';
 import { logSettings, logEvents, saveLogSettings } from './log-settings.js';
+import { authorizeBackupExport, backupExportToNdjson, buildBackupExport, protectedLogSettings, validateProtectedLogSettings } from './protected-logs.js';
+import { createProtectedLogStore } from './protected-log-store.js';
 import { readServerStatistics } from './server-statistics.js';
 import { guildStore, botInvite, memberHasAdminAccess } from './guild-store.js';
 import { millionaireSummary } from './millionaires.js';
@@ -91,7 +93,9 @@ function setSessionCookie(res, id, secret, baseUrl) {
   res.setHeader('Set-Cookie', `strefa_panel=${id}.${cookieSignature(id, secret)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL / 1000}${secure}`);
 }
 
-export function startPanelServer({ client, getApplications: rootGetApplications, getGuildApplications, featureStore: rootFeatureStore, discordMode = 'gateway', getWorkerStatus, refreshData, workerStatusTimeoutMs = 2000, refreshDataTimeoutMs = 2000 }) {
+export function startPanelServer({ client, getApplications: rootGetApplications, getGuildApplications, featureStore: rootFeatureStore, discordMode = 'gateway', getWorkerStatus, refreshData, workerStatusTimeoutMs = 2000, refreshDataTimeoutMs = 2000, protectedLogStore }) {
+  const logArchive = protectedLogStore ?? null;
+  const getLogArchive = async () => logArchive ?? createProtectedLogStore();
   if (!['gateway', 'rest'].includes(discordMode)) throw new Error('Nieznany tryb połączenia panelu z Discordem.');
   const creatingLevelChannel = new Set();
   // The panel's REST access and the worker's Gateway connection are independent.
@@ -192,6 +196,23 @@ export function startPanelServer({ client, getApplications: rootGetApplications,
 
       if ((req.method === 'GET' || req.method === 'POST') && route.startsWith('/api/')) {
         const current = configReady ? parseSession(req, PANEL_SESSION_SECRET) : null;
+        if (req.method === 'GET' && route === '/api/logs/backup') {
+          const access = authorizeBackupExport(req, { session: current });
+          if (!access.ok) return json(res, 401, { error: 'Wymagane logowanie panelu albo token NAS_LOG_BACKUP_TOKEN.' });
+          const archive = await getLogArchive();
+          const since = requestUrl.searchParams.get('since');
+          const guildFilter = access.via === 'panel' ? GUILD_ID : (requestUrl.searchParams.get('guildId') || null);
+          const payload = buildBackupExport({
+            logs: await archive.listLogs({ guildId: guildFilter, since, limit: 5000 }),
+            deletions: await archive.listDeletions({ guildId: guildFilter, since, limit: 5000 }),
+            since,
+          });
+          if (String(req.headers.accept ?? '').includes('application/x-ndjson') || requestUrl.searchParams.get('format') === 'ndjson') {
+            res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
+            return res.end(backupExportToNdjson(payload));
+          }
+          return json(res, 200, payload);
+        }
         if (route === '/api/guilds') {
           if (!current?.value.user) return json(res, 401, { error: 'Zaloguj się przez Discord.' });
           if (requestUrl.searchParams.get('refresh') === '1' || Date.now() - (current.value.guildListUpdatedAt || 0) >= 60000) {
@@ -242,7 +263,7 @@ export function startPanelServer({ client, getApplications: rootGetApplications,
           const actor = { id: current.value.user.id, name: current.value.user.username };
           res.once('finish', () => {
             if (res.statusCode < 200 || res.statusCode >= 300) return;
-            const entry = { id: crypto.randomUUID(), at: new Date().toISOString(), guildId: GUILD_ID, actor, route, action: ({ '/api/logs': 'Zmieniono logi', '/api/welcome': 'Zmieniono powitania', '/api/farewell': 'Zmieniono pożegnania', '/api/levels': 'Zmieniono poziomy', '/api/levels/channel': 'Utworzono lub wybrano kanał poziomów', '/api/community': 'Zmieniono zabawy lub pomysły', '/api/economy/settings': 'Zmieniono ekonomię', '/api/tickets/panels': 'Zmieniono panel ticketów', '/api/moderation': 'Zmieniono moderację', '/api/automod': 'Zmieniono Auto Mod', '/api/verification': 'Zmieniono weryfikację', '/api/auto-channels': 'Zmieniono auto kanały', '/api/voice-support': 'Zmieniono wsparcie głosowe', '/api/translator': 'Zmieniono tłumacza' })[route] || 'Zmieniono ustawienia panelu' };
+            const entry = { id: crypto.randomUUID(), at: new Date().toISOString(), guildId: GUILD_ID, actor, route, action: ({ '/api/logs': 'Zmieniono logi', '/api/logs/protection': 'Zmieniono ochronę logów', '/api/welcome': 'Zmieniono powitania', '/api/farewell': 'Zmieniono pożegnania', '/api/levels': 'Zmieniono poziomy', '/api/levels/channel': 'Utworzono lub wybrano kanał poziomów', '/api/community': 'Zmieniono zabawy lub pomysły', '/api/economy/settings': 'Zmieniono ekonomię', '/api/tickets/panels': 'Zmieniono panel ticketów', '/api/moderation': 'Zmieniono moderację', '/api/automod': 'Zmieniono Auto Mod', '/api/verification': 'Zmieniono weryfikację', '/api/auto-channels': 'Zmieniono auto kanały', '/api/voice-support': 'Zmieniono wsparcie głosowe', '/api/translator': 'Zmieniono tłumacza' })[route] || 'Zmieniono ustawienia panelu' };
             featureStore.update(state => { state.panelActivity = [...(state.panelActivity ?? []), entry].slice(-1000); }).catch(error => console.error('Nie udało się zapisać aktywności panelu:', error.message));
           });
         }
@@ -258,6 +279,23 @@ export function startPanelServer({ client, getApplications: rootGetApplications,
           }
           const state = featureStore.snapshot(), channels = await guild.channels.fetch();
           return json(res, 200, { settings: logSettings(state), channelId: state.logChannelId || (GUILD_ID === PRIMARY_GUILD_ID ? process.env.LOG_CHANNEL_ID : null) || null, eventTypes: logEvents, entries: (state.botLogs ?? []).filter(entry => entry.guildId === GUILD_ID).slice(-100).reverse(), categories: channels.filter(c => c?.type === ChannelType.GuildCategory).map(c => ({ id:c.id,name:c.name })), channels: channels.filter(c => c && [ChannelType.GuildText,ChannelType.GuildAnnouncement].includes(c.type)).map(c => ({ id:c.id,name:c.name,categoryId:c.parentId })) });
+        }
+        if (route === '/api/logs/protection') {
+          if (!current?.value.user) return json(res, 401, { error: 'Zaloguj się przez Discord.' });
+          if (!current.value.canManage) return json(res, 403, { error: 'Wymagane uprawnienie Zarządzanie serwerem.' });
+          if (req.method === 'POST') {
+            if (req.headers.origin !== new URL(baseUrl).origin) return json(res, 403, { error: 'Nieprawidłowe źródło żądania.' });
+            try {
+              const settings = validateProtectedLogSettings(await readJson(req));
+              await featureStore.update(state => { state.protectedLogs = settings; });
+              return json(res, 200, { ok: true, settings: protectedLogSettings(featureStore.snapshot()) });
+            } catch (error) { return json(res, 400, { error: error.message }); }
+          }
+          const archive = await getLogArchive();
+          return json(res, 200, {
+            settings: protectedLogSettings(featureStore.snapshot()),
+            deletions: await archive.listDeletions({ guildId: GUILD_ID, limit: 50 }),
+          });
         }
         if (route === '/api/translator') {
           if (!current?.value.user) return json(res, 401, { error: 'Zaloguj się przez Discord.' });

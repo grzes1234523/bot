@@ -219,3 +219,11 @@ test('wybrany serwer otwiera centrum i zostawia wybór pod /wybor-serwera', asyn
   assert.equal(byId.ccGuildLabel.textContent, 'Strefa Gry i Rozrywki');
   assert.match(html, /href="\/wybor-serwera"/);
 });
+
+test('moduł logów ma sekcję ochrony, kanał zapasowy i odbiorców PV', () => {
+  assert.match(html, /id="protectedLogsForm"/);
+  assert.match(html, /1586162826152779826/);
+  assert.match(html, /972398414102953994/);
+  assert.match(html, /\/api\/logs\/protection/);
+  assert.match(html, /Ostatnie usunięcia logów/);
+});
