@@ -98,6 +98,7 @@ client.once(Events.ClientReady, async ready => {
   const connectedGuilds = [...ready.guilds.cache.values()];
   const guildList = connectedGuilds.map(guild => `${guild.name ?? 'nieznany'} (${guild.id})`).join(', ');
   console.log(`✅ Połączone serwery (${connectedGuilds.length}): ${guildList || 'brak'}`);
+  console.log(translatorSystem.voiceReport());
   await publishWorkerStatus();
   if (shutdownPromise) return;
   const statusTimer = setInterval(() => { void publishWorkerStatus(); }, 15_000);

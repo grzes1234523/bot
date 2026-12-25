@@ -1,9 +1,11 @@
 import { PassThrough } from 'node:stream';
 import OpusScript from 'opusscript';
+import { PermissionFlagsBits } from 'discord.js';
 import {
   AudioPlayerStatus,
   EndBehaviorType,
   StreamType,
+  VoiceConnectionDisconnectReason,
   VoiceConnectionStatus,
   createAudioPlayer,
   createAudioResource,
@@ -12,12 +14,88 @@ import {
   joinVoiceChannel,
 } from '@discordjs/voice';
 import { languageName } from './translator-languages.js';
+import { sanitizeDiagnostic } from './status-reporter.js';
 import { sttConfigured, sttMissingNote, translateText } from './translate.js';
 import { SpeechQueue, ensureFfmpegPath, mp3ToPcmStream, synthesizeSpeech } from './translator-tts.js';
 
 ensureFfmpegPath();
 
 const sessions = new Map();
+export const VOICE_JOIN_TIMEOUT_MS = 20_000;
+const VOICE_PERMISSION_LABELS = [
+  [PermissionFlagsBits.ViewChannel, 'Zobacz kanał'],
+  [PermissionFlagsBits.Connect, 'Połącz'],
+  [PermissionFlagsBits.Speak, 'Mów'],
+];
+
+function voiceLog(message, extra = {}) {
+  const details = Object.entries(extra)
+    .filter(([, value]) => value !== undefined && value !== null && value !== '')
+    .map(([key, value]) => `${key}=${value}`)
+    .join(' ');
+  console.log(`[tlumacz-glosowy] ${message}${details ? ` ${details}` : ''}`);
+}
+
+export function describeVoiceConnectionState(state = {}) {
+  const closeCode = Number(state?.closeCode);
+  return {
+    status: state?.status ?? 'unknown',
+    reason: state?.reason ?? null,
+    closeCode: Number.isFinite(closeCode) ? closeCode : null,
+  };
+}
+
+export function missingVoiceChannelPermissions(channel, member) {
+  const permissions = channel?.permissionsFor?.(member);
+  return VOICE_PERMISSION_LABELS
+    .filter(([flag]) => !permissions?.has?.(flag))
+    .map(([, label]) => label);
+}
+
+export function voicePermissionErrorMessage(missing) {
+  if (!missing?.length) return null;
+  if (missing.length === 1) return `Bot potrzebuje uprawnienia ${missing[0]} na tym kanale głosowym.`;
+  const last = missing[missing.length - 1];
+  return `Bot potrzebuje uprawnień ${missing.slice(0, -1).join(', ')} i ${last} na tym kanale głosowym.`;
+}
+
+export function voiceJoinFailureMessage(error, diagnostics = {}) {
+  const closeCode = diagnostics.closeCode ?? error?.voiceDiagnostics?.closeCode ?? error?.closeCode;
+  const aborted = error?.name === 'AbortError' || error?.code === 'ABORT_ERR' || /aborted/i.test(String(error?.message ?? ''));
+  if (closeCode === 4017) {
+    return 'Nie udało się połączyć z kanałem głosowym: Discord wymaga szyfrowania DAVE, a handshake głosu nie został dokończony. Spróbuj ponownie za chwilę; jeśli błąd wraca, sprawdź logi Render.';
+  }
+  if (closeCode === 4014) {
+    return 'Discord rozłączył bota z kanału głosowego. Sprawdź, czy bot nadal ma uprawnienia Połącz i Mów, i użyj ponownie `/tlumacz-glosowy dolacz`.';
+  }
+  if (aborted) {
+    return 'Nie udało się połączyć z kanałem głosowym w ciągu 20 sekund. Sprawdź uprawnienia bota: Zobacz kanał, Połącz i Mów. Jeśli problem wraca, w logach Render będzie kod zamknięcia połączenia.';
+  }
+  return 'Nie udało się dołączyć do kanału głosowego. Sprawdź uprawnienia bota (Zobacz kanał, Połącz i Mów) i spróbuj ponownie.';
+}
+
+export function attachVoiceDiagnostics(connection, { guildId, channelId, diagnostics } = {}) {
+  const ids = { guildId, channelId };
+  connection.on('stateChange', (oldState, newState) => {
+    const next = describeVoiceConnectionState(newState);
+    if (diagnostics) {
+      diagnostics.status = next.status;
+      if (next.closeCode != null) diagnostics.closeCode = next.closeCode;
+      if (next.reason != null) diagnostics.reason = next.reason;
+    }
+    voiceLog('stan polaczenia', {
+      ...ids,
+      from: oldState?.status,
+      to: next.status,
+      reason: next.reason,
+      closeCode: next.closeCode,
+    });
+  });
+  connection.on('error', error => {
+    console.error('[tlumacz-glosowy] blad polaczenia:', sanitizeDiagnostic(error));
+  });
+  return diagnostics;
+}
 
 function pcmToWav(pcm, { sampleRate = 16000, channels = 1 } = {}) {
   const header = Buffer.alloc(44);
@@ -117,14 +195,33 @@ export async function joinTranslatorVoice({ guild, channel, targetLang, textChan
   const existing = sessions.get(guild.id);
   if (existing) existing.destroy();
 
+  const diagnostics = { status: null, closeCode: null, reason: null };
+  voiceLog('dolaczanie', { guildId: guild.id, channelId: channel.id, dave: true });
   const connection = joinVoiceChannel({
     channelId: channel.id,
     guildId: guild.id,
     adapterCreator: guild.voiceAdapterCreator,
     selfDeaf: false,
     selfMute: false,
+    daveEncryption: true,
   });
-  await entersState(connection, VoiceConnectionStatus.Ready, 20_000);
+  attachVoiceDiagnostics(connection, { guildId: guild.id, channelId: channel.id, diagnostics });
+  try {
+    await entersState(connection, VoiceConnectionStatus.Ready, VOICE_JOIN_TIMEOUT_MS);
+  } catch (error) {
+    voiceLog('dolaczanie nieudane', {
+      guildId: guild.id,
+      channelId: channel.id,
+      status: diagnostics.status ?? connection.state?.status,
+      closeCode: diagnostics.closeCode,
+      reason: diagnostics.reason,
+      error: sanitizeDiagnostic(error),
+    });
+    try { connection.destroy(); } catch { /* połączenie mogło już zostać zamknięte */ }
+    error.voiceDiagnostics = { ...diagnostics };
+    throw error;
+  }
+  voiceLog('gotowe', { guildId: guild.id, channelId: channel.id, status: connection.state?.status });
 
   const player = createAudioPlayer();
   connection.subscribe(player);
@@ -174,7 +271,15 @@ export async function joinTranslatorVoice({ guild, channel, targetLang, textChan
 
   sessions.set(guild.id, session);
 
-  connection.on(VoiceConnectionStatus.Disconnected, async () => {
+  connection.on(VoiceConnectionStatus.Disconnected, async (_oldState, newState) => {
+    const next = describeVoiceConnectionState(newState ?? connection.state);
+    voiceLog('rozlaczenie', {
+      guildId: guild.id,
+      channelId: channel.id,
+      reason: next.reason,
+      closeCode: next.closeCode,
+      websocket: next.reason === VoiceConnectionDisconnectReason.WebSocketClose,
+    });
     try {
       await Promise.race([
         entersState(connection, VoiceConnectionStatus.Signalling, 5_000),

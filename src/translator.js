@@ -19,8 +19,11 @@ import {
   getVoiceSession,
   joinTranslatorVoice,
   leaveTranslatorVoice,
+  missingVoiceChannelPermissions,
   speakInGuild,
   voiceDependencyReport,
+  voiceJoinFailureMessage,
+  voicePermissionErrorMessage,
   voiceStatusText,
 } from './translator-voice.js';
 
@@ -282,35 +285,44 @@ export function createTranslatorSystem({ client, featureStore, cfg, reportFailur
       return reply(interaction, { content: `Wiadomości z ${channel} będą tłumaczone i odczytywane na kanale głosowym.`, ...ephemeral });
     }
     if (sub === 'dolacz') {
-      const voiceChannel = interaction.member?.voice?.channel;
+      const member = interaction.member?.voice?.channel
+        ? interaction.member
+        : await guild.members.fetch(interaction.user.id).catch(() => interaction.member);
+      const voiceChannel = member?.voice?.channel;
       if (!voiceChannel || !VOICE_TYPES.includes(voiceChannel.type)) {
         return reply(interaction, { content: 'Najpierw dołącz do kanału głosowego.', ...ephemeral });
       }
       const me = guild.members.me ?? await guild.members.fetchMe();
-      if (!voiceChannel.permissionsFor(me)?.has([PermissionFlagsBits.Connect, PermissionFlagsBits.Speak])) {
-        return reply(interaction, { content: 'Bot potrzebuje uprawnień Połącz i Mów na tym kanale głosowym.', ...ephemeral });
+      const missing = missingVoiceChannelPermissions(voiceChannel, me);
+      if (missing.length) {
+        return reply(interaction, { content: voicePermissionErrorMessage(missing), ...ephemeral });
       }
       const targetLang = interaction.options.getString('jezyk') || defaults.targetLang || 'pl';
       await interaction.deferReply({ ...ephemeral });
       const notices = [];
-      await joinTranslatorVoice({
-        guild,
-        channel: voiceChannel,
-        targetLang,
-        textChannelId: defaults.linkedTextChannelId,
-        liveStt: defaults.liveStt !== false,
-        onNotice: text => notices.push(text),
-        onTranscript: async ({ userId, transcript, translated }) => {
-          const textChannelId = getVoiceSession(guild.id)?.textChannelId || defaults.linkedTextChannelId || interaction.channelId;
-          const textChannel = await guild.channels.fetch(textChannelId).catch(() => null);
-          if (textChannel?.isTextBased()) {
-            await textChannel.send({
-              embeds: [translationEmbed({ original: transcript, translated, target: targetLang, detected: null, author: `<@${userId}>` })],
-              allowedMentions: { parse: [] },
-            }).catch(() => {});
-          }
-        },
-      });
+      try {
+        await joinTranslatorVoice({
+          guild,
+          channel: voiceChannel,
+          targetLang,
+          textChannelId: defaults.linkedTextChannelId,
+          liveStt: defaults.liveStt !== false,
+          onNotice: text => notices.push(text),
+          onTranscript: async ({ userId, transcript, translated }) => {
+            const textChannelId = getVoiceSession(guild.id)?.textChannelId || defaults.linkedTextChannelId || interaction.channelId;
+            const textChannel = await guild.channels.fetch(textChannelId).catch(() => null);
+            if (textChannel?.isTextBased()) {
+              await textChannel.send({
+                embeds: [translationEmbed({ original: transcript, translated, target: targetLang, detected: null, author: `<@${userId}>` })],
+                allowedMentions: { parse: [] },
+              }).catch(() => {});
+            }
+          },
+        });
+      } catch (error) {
+        reportFailure('Błąd dołączania tłumacza głosowego', error);
+        return interaction.editReply({ content: voiceJoinFailureMessage(error, error.voiceDiagnostics) });
+      }
       await featureStore.update(state => { translatorGuild(state, guild.id).voice.targetLang = targetLang; });
       const extra = notices[0] ? `\n${notices[0]}` : (defaults.liveStt !== false && !sttConfigured() ? `\n${sttMissingNote()}` : '');
       return interaction.editReply({ content: `Dołączono do ${voiceChannel}. Tłumaczenia będą odczytywane po **${languageName(targetLang)}**.${extra}` });
