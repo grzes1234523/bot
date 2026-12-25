@@ -74,6 +74,24 @@ async function syncRelationalFeatures(connection, state) {
   const templates = (embeds.templates ?? []).filter(item => item.guildId && item.id).map(item => ({...item, active:item.active !== false}));
   const schedules = (embeds.scheduled ?? []).filter(item => item.guildId && item.id).map(item => ({...item,dueAt:item.dueAt ?? new Date().toISOString(),status:item.status ?? 'pending'}));
   const logs = (tickets.auditLogs ?? []).filter(item => item.id && item.guildId).map(item => ({...item,at:item.at ?? new Date().toISOString(),details:item.details ?? {}}));
+  const translatorGuilds = Object.entries(state.translator?.guilds ?? {});
+  const translatorRules = translatorGuilds.flatMap(([guildId, guild]) => Object.entries(guild?.channels ?? {}).map(([channelId, rule]) => ({
+    guild_id: guildId,
+    channel_id: channelId,
+    target_lang: rule.targetLang ?? 'pl',
+    mode: rule.mode === 'bridge' ? 'bridge' : 'auto',
+    bridge_channel_id: rule.bridgeChannelId ?? null,
+    reactions_enabled: rule.reactionsEnabled !== false,
+    enabled: rule.enabled !== false,
+  })));
+  const translatorVoice = translatorGuilds.map(([guildId, guild]) => ({
+    guild_id: guildId,
+    target_lang: guild?.voice?.targetLang ?? 'pl',
+    linked_text_channel_id: guild?.voice?.linkedTextChannelId ?? null,
+    speak_translations: guild?.voice?.speakTranslations !== false,
+    live_stt: guild?.voice?.liveStt !== false,
+    reactions_enabled: guild?.reactionsEnabled !== false,
+  }));
   // Each projection is bulk-upserted inside the document transaction, avoiding N+1 queries.
   const bulk = async (sql, rows) => { if (rows.length) await connection.query(sql, [JSON.stringify(rows)]); };
   await bulk(`INSERT INTO ticket_guild_settings(guild_id,settings) SELECT x.guild_id,x.settings FROM jsonb_to_recordset($1::jsonb) AS x(guild_id text,settings jsonb) ON CONFLICT(guild_id) DO UPDATE SET settings=EXCLUDED.settings,updated_at=now()`, settings.map(x=>({guild_id:x.guildId,settings:x.config})));
@@ -89,6 +107,9 @@ async function syncRelationalFeatures(connection, state) {
   await bulk(`INSERT INTO embed_templates(guild_id,template_id,data,active) SELECT x.guild_id,x.template_id,x.data,x.active FROM jsonb_to_recordset($1::jsonb) AS x(guild_id text,template_id text,data jsonb,active boolean) ON CONFLICT(guild_id,template_id) DO UPDATE SET data=EXCLUDED.data,active=EXCLUDED.active,updated_at=now()`,templates.map(x=>({guild_id:x.guildId,template_id:x.id,data:x,active:x.active})));
   await bulk(`INSERT INTO embed_schedules(guild_id,schedule_id,due_at,status,data) SELECT x.guild_id,x.schedule_id,x.due_at,x.status,x.data FROM jsonb_to_recordset($1::jsonb) AS x(guild_id text,schedule_id text,due_at timestamptz,status text,data jsonb) ON CONFLICT(guild_id,schedule_id) DO UPDATE SET due_at=EXCLUDED.due_at,status=EXCLUDED.status,data=EXCLUDED.data,updated_at=now()`,schedules.map(x=>({guild_id:x.guildId,schedule_id:x.id,due_at:x.dueAt,status:x.status,data:x})));
   await bulk(`INSERT INTO ticket_audit_logs(log_id,guild_id,ticket_id,actor_id,action,occurred_at,details) SELECT x.log_id,x.guild_id,x.ticket_id,x.actor_id,x.action,x.occurred_at,x.details FROM jsonb_to_recordset($1::jsonb) AS x(log_id text,guild_id text,ticket_id text,actor_id text,action text,occurred_at timestamptz,details jsonb) ON CONFLICT(log_id) DO NOTHING`,logs.map(x=>({log_id:x.id,guild_id:x.guildId,ticket_id:x.ticketId??null,actor_id:x.actorId??null,action:x.action,occurred_at:x.at,details:x.details})));
+  await connection.query('UPDATE translator_channel_rules SET enabled=false, updated_at=now()');
+  await bulk(`INSERT INTO translator_channel_rules(guild_id,channel_id,target_lang,mode,bridge_channel_id,reactions_enabled,enabled) SELECT x.guild_id,x.channel_id,x.target_lang,x.mode,x.bridge_channel_id,x.reactions_enabled,x.enabled FROM jsonb_to_recordset($1::jsonb) AS x(guild_id text,channel_id text,target_lang text,mode text,bridge_channel_id text,reactions_enabled boolean,enabled boolean) ON CONFLICT(guild_id,channel_id) DO UPDATE SET target_lang=EXCLUDED.target_lang,mode=EXCLUDED.mode,bridge_channel_id=EXCLUDED.bridge_channel_id,reactions_enabled=EXCLUDED.reactions_enabled,enabled=EXCLUDED.enabled,updated_at=now()`, translatorRules);
+  await bulk(`INSERT INTO translator_voice_defaults(guild_id,target_lang,linked_text_channel_id,speak_translations,live_stt,reactions_enabled) SELECT x.guild_id,x.target_lang,x.linked_text_channel_id,x.speak_translations,x.live_stt,x.reactions_enabled FROM jsonb_to_recordset($1::jsonb) AS x(guild_id text,target_lang text,linked_text_channel_id text,speak_translations boolean,live_stt boolean,reactions_enabled boolean) ON CONFLICT(guild_id) DO UPDATE SET target_lang=EXCLUDED.target_lang,linked_text_channel_id=EXCLUDED.linked_text_channel_id,speak_translations=EXCLUDED.speak_translations,live_stt=EXCLUDED.live_stt,reactions_enabled=EXCLUDED.reactions_enabled,updated_at=now()`, translatorVoice);
 }
 
 async function getPool() {
