@@ -42,6 +42,10 @@ test('pełny cache nie pobiera ponownie członków przy kolejnych odświeżeniac
  const guild=guildFixture();let calls=0;guild.members.fetch=async()=>{calls++;};const ensure=createStatisticsMemberLoader();
  assert.equal(await ensure(guild),true);await ensure(guild);assert.equal(calls,0);
 });
+test('wymuszone odświeżenie pobiera członków razem z obecnościami',async()=>{
+ const guild=guildFixture();let calls=0,options=null;guild.members.fetch=async value=>{calls++;options=value;};
+ const ensure=createStatisticsMemberLoader();assert.equal(await ensure(guild,{refresh:true}),true);assert.equal(calls,1);assert.deepEqual(options,{withPresences:true});
+});
 test('jednoczesne odświeżenia współdzielą jedno pobranie',async()=>{
  const guild=guildFixture();guild.memberCount=4;let calls=0,finish;guild.members.fetch=()=>{calls++;return new Promise(resolve=>{finish=()=>{guild.members.cache.set('new',{user:{bot:false}});resolve();};});};
  const ensure=createStatisticsMemberLoader();const first=ensure(guild);const second=ensure(guild);finish();assert.deepEqual(await Promise.all([first,second]),[true,true]);assert.equal(calls,1);
