@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ChannelType, EmbedBuilder, SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
-import { isGuildOwner } from './guild-store.js';
+import { hasAdminAccess, isPrivilegedRole } from './guild-store.js';
 import { loadReleases } from './changelog-releases.js';
 import { everyoneRoleId, loadGuildRoles, memberOverwrite, roleIsOnGuild, roleOverwrite } from './permission-overwrites.js';
 
@@ -35,7 +35,7 @@ function adminOverwrites(guild, me, staffRoleId, roles) {
   }
   for (const role of roles?.values?.() ?? []) {
     if (!role?.id || seen.has(String(role.id))) continue;
-    if (!role.permissions?.has?.(PermissionFlagsBits.Administrator)) continue;
+    if (!role.permissions?.has?.(PermissionFlagsBits.Administrator) && !isPrivilegedRole(role)) continue;
     seen.add(String(role.id));
     overwrites.push(roleOverwrite(role.id, {
       allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
@@ -294,11 +294,7 @@ export async function publishGuildChangelog(guild, featureStore, logOrOptions = 
 }
 
 export function canPublishChangelog(interaction, staffRoleId) {
-  if (isGuildOwner(interaction)) return true;
-  if (interaction.memberPermissions?.has?.(PermissionFlagsBits.Administrator)) return true;
-  if (interaction.memberPermissions?.has?.(PermissionFlagsBits.ManageGuild)) return true;
-  const roles = interaction.member?.roles?.cache;
-  return Boolean(staffRoleId && (roles?.has?.(staffRoleId) || roles?.has?.(String(staffRoleId))));
+  return hasAdminAccess(interaction, { staffRoleId });
 }
 
 async function respondChangelog(interaction, content) {

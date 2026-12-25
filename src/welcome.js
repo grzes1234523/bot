@@ -1,5 +1,5 @@
 import { AttachmentBuilder, ChannelType, EmbedBuilder, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
-import { isGuildOwner, withAdministratorInvite } from './guild-store.js';
+import { hasAdminAccess, withAdministratorInvite } from './guild-store.js';
 
 export const MEMBER_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
 export function validateMemberImage(image) {
@@ -88,7 +88,7 @@ export function createWelcomeSystem({ featureStore, guildId, kind = 'welcome' })
   }
   async function command(interaction) {
     const reply = content => interaction.reply({ content, flags: MessageFlags.Ephemeral });
-    if (interaction.guildId !== guildId || (!isGuildOwner(interaction) && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild))) return reply('Wymagane uprawnienie Zarządzanie serwerem na skonfigurowanym serwerze.');
+    if (interaction.guildId !== guildId || !hasAdminAccess(interaction)) return reply('Wymagane uprawnienie Zarządzanie serwerem na skonfigurowanym serwerze.');
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const old = settingsFor(featureStore.snapshot(), guildId);
     try {

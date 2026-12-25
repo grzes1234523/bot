@@ -15,7 +15,7 @@ import { saveTranslatorPanel } from './translator.js';
 import { sttConfigured, sttMissingNote, translationProviders } from './translate.js';
 import { logSettings, logEvents, saveLogSettings } from './log-settings.js';
 import { readServerStatistics } from './server-statistics.js';
-import { guildStore, botInvite } from './guild-store.js';
+import { guildStore, botInvite, memberHasAdminAccess } from './guild-store.js';
 import { millionaireSummary } from './millionaires.js';
 import { fetchUserGuilds, fetchBotGuildIds, chooseHomeGuild, manageableGuilds as selectManageableGuilds } from './guild-discovery.js';
 import { loadReleases } from './changelog-releases.js';
@@ -30,6 +30,30 @@ const json = (res, status, data) => {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(data));
 };
+
+function memberCanManagePanel(member, guild) {
+  return memberHasAdminAccess(member, guild);
+}
+
+async function resolveGuildMember(guild, userId) {
+  if (!guild?.members?.fetch || !userId) return null;
+  return guild.members.fetch({ user: userId, force: true }).catch(() => guild.members.fetch(userId).catch(() => null));
+}
+
+async function expandManageableGuilds(client, userId, oauthGuilds, botIds) {
+  const extraIds = [];
+  for (const info of oauthGuilds ?? []) {
+    if (!info?.id || extraIds.includes(info.id) || !botIds?.has?.(info.id)) continue;
+    if (info.owner === true) continue;
+    try { if ((BigInt(info.permissions ?? '0') & (8n | 32n)) !== 0n) continue; } catch { /* sprawdź rolę członka */ }
+    const guild = client.guilds.cache.get(info.id) ?? await client.guilds.fetch?.(info.id).catch(() => null);
+    if (!guild) continue;
+    if (typeof guild.roles?.fetch === 'function' && !(guild.roles.cache?.size > 1)) await guild.roles.fetch().catch(() => null);
+    const member = await resolveGuildMember(guild, userId);
+    if (memberCanManagePanel(member, guild)) extraIds.push(info.id);
+  }
+  return selectManageableGuilds(oauthGuilds, extraIds);
+}
 
 async function readJson(req, maxBytes = 8192) {
   const chunks = [];
@@ -145,8 +169,8 @@ export function startPanelServer({ client, getApplications: rootGetApplications,
         ]);
         if (!userResponse.ok) throw new Error('Discord nie zwrócił danych konta.');
         const user = await userResponse.json();
-        const manageableGuilds = selectManageableGuilds(guilds);
         const botIds = await fetchBotGuildIds(client, discordMode);
+        const manageableGuilds = await expandManageableGuilds(client, user.id, guilds, botIds);
         const selected = chooseHomeGuild(manageableGuilds, botIds, PRIMARY_GUILD_ID);
         if (selected && !client.guilds.cache.has(selected.id) && client.guilds.fetch) await client.guilds.fetch(selected.id);
         const selectedGuild = selected ? client.guilds.cache.get(selected.id) : null;
@@ -173,7 +197,9 @@ export function startPanelServer({ client, getApplications: rootGetApplications,
           if (requestUrl.searchParams.get('refresh') === '1' || Date.now() - (current.value.guildListUpdatedAt || 0) >= 60000) {
             try {
               const guilds = await fetchUserGuilds(current.value.discordAccessToken);
-              current.value.manageableGuilds = selectManageableGuilds(guilds);
+              const botIds = await fetchBotGuildIds(client, discordMode);
+              current.value.botGuildIds = [...botIds];
+              current.value.manageableGuilds = await expandManageableGuilds(client, current.value.user.id, guilds, botIds);
               current.value.guildListUpdatedAt = Date.now();
             } catch (error) { return json(res, error.status === 401 ? 401 : 502, { error: error.status === 401 ? error.message : 'Nie można odświeżyć serwerów z Discorda. Spróbuj ponownie.', needsLogin: error.status === 401 }); }
           }
@@ -187,8 +213,8 @@ export function startPanelServer({ client, getApplications: rootGetApplications,
           if (!(current.value.manageableGuilds ?? []).some(guild => guild.id === id)) return json(res, 403, { error: 'Nie zarządzasz tym serwerem. Zaloguj się ponownie po zmianie uprawnień.' });
           const guild = client.guilds.cache.get(id) ?? await client.guilds.fetch?.(id).catch(() => null);
           if (!guild) return json(res, 400, { error: 'Najpierw dodaj bota do tego serwera.' });
-          const member = await guild.members.fetch({ user: current.value.user.id, force: true }).catch(() => null);
-          if (!member?.permissions.has(PermissionFlagsBits.ManageGuild)) return json(res, 403, { error: 'Nie masz już uprawnienia Zarządzanie serwerem.' });
+          const member = await resolveGuildMember(guild, current.value.user.id);
+          if (!memberCanManagePanel(member, guild)) return json(res, 403, { error: 'Nie masz już uprawnienia Zarządzanie serwerem.' });
           await Promise.all([guild.channels.fetch(), guild.roles.fetch()]);
           current.value.guildId = id; current.value.canManage = true;
           return json(res, 200, { ok: true, guildId: id });
@@ -196,8 +222,8 @@ export function startPanelServer({ client, getApplications: rootGetApplications,
         if (current?.value.user && req.headers['x-guild-id'] && req.headers['x-guild-id'] !== GUILD_ID) return json(res, 409, { error: 'Serwer został zmieniony w innej karcie. Odśwież stronę przed zapisaniem.' });
         if (current?.value.user && current.value.canManage && client.guilds.cache.get(GUILD_ID)?.members?.fetch) {
           const guild = client.guilds.cache.get(GUILD_ID);
-          const member = await guild.members.fetch({ user: current.value.user.id, force: true }).catch(() => null);
-          if (!member?.permissions.has(PermissionFlagsBits.ManageGuild)) { current.value.canManage = false; return json(res, 403, { error: 'Brak uprawnienia Zarządzanie serwerem. Zaloguj się ponownie po zmianie uprawnień.' }); }
+          const member = await resolveGuildMember(guild, current.value.user.id);
+          if (!memberCanManagePanel(member, guild)) { current.value.canManage = false; return json(res, 403, { error: 'Brak uprawnienia Zarządzanie serwerem. Zaloguj się ponownie po zmianie uprawnień.' }); }
         }
         if (route === '/api/session') {
           if (!current?.value.user) return json(res, 401, { authenticated: false, configured: configReady });

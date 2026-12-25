@@ -1,5 +1,5 @@
-import { EmbedBuilder, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
-import { isGuildOwner } from './guild-store.js';
+import { EmbedBuilder, MessageFlags, SlashCommandBuilder } from 'discord.js';
+import { hasAdminAccess } from './guild-store.js';
 import { withTimeout } from './async-operation.js';
 import { cachedGuildBackground, renderLevelCardPng } from './level-card.js';
 
@@ -265,7 +265,7 @@ export function createLevelSystem({ client, featureStore, guildId, now = Date.no
   async function command(interaction) {
     if (interaction.guildId !== guildId) return interaction.reply({ content: 'Ta komenda działa na skonfigurowanym serwerze.', flags: MessageFlags.Ephemeral });
     if (interaction.commandName === 'poziomy-ustaw') {
-      if (!isGuildOwner(interaction) && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return interaction.reply({ content: 'Wymagane uprawnienie Zarządzanie serwerem.', flags: MessageFlags.Ephemeral });
+      if (!hasAdminAccess(interaction)) return interaction.reply({ content: 'Wymagane uprawnienie Zarządzanie serwerem.', flags: MessageFlags.Ephemeral });
       const enabled = interaction.options.getBoolean('wlaczone', true);
       await featureStore.update(state => { ensureGuild(state, guildId).settings.enabled = enabled; });
       return interaction.reply({ content: `System poziomów ${enabled ? 'włączony' : 'wyłączony'}. Ustawienia i role nagród zmienisz w panelu Poziomy na stronie.`, flags: MessageFlags.Ephemeral });

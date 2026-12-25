@@ -46,8 +46,10 @@ export function chooseHomeGuild(guilds, botIds, primaryGuildId) {
   return list.find(guild => guild?.id === primaryGuildId && present(guild)) ?? list.find(present) ?? null;
 }
 
-export function manageableGuilds(guilds) {
+export function manageableGuilds(guilds, extraIds = []) {
+  const extra = new Set([...extraIds].map(String));
   return guilds.filter(guild => {
+    if (extra.has(String(guild.id))) return true;
     if (guild.owner === true) return true;
     try { return (BigInt(guild.permissions ?? '0') & (8n | 32n)) !== 0n; }
     catch { return false; }

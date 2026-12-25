@@ -1,6 +1,19 @@
 /** Jedno źródło wpisów o zmianach bota i strony. Daty pochodzą z historii gita. */
 export const changelogReleases = [
   {
+    id: '2026.12.25-wlasciciel',
+    version: '2026.12.25-wlasciciel',
+    date: '2026-12-25',
+    zmienione: [
+      'Rola WS_Właściciel ma dostęp administracyjny do komend i panelu StrefaBota, także bez uprawnienia Discord Administrator.',
+      'Kanał informacja-bot oraz kanały ticketów i statusu bota są widoczne dla roli WS_Właściciel.',
+    ],
+    dodane: [
+      'Bot rozpoznaje rolę WS_Właściciel po nazwie, w tym zapis WS_Wlasciciel i nazwy z emoji.',
+    ],
+    usuniete: [],
+  },
+  {
     id: '2026.12.25-aktualizacja',
     version: '2026.12.25-aktualizacja',
     date: '2026-12-25',
