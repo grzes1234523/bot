@@ -37,7 +37,11 @@ export function counterKindFromName(name) {
 
 export function isStatisticsPanelName(name) {
   const folded = foldStatisticsName(name);
-  return folded === 'statystyki' || folded.endsWith(' statystyki');
+  return folded === 'statystyki' || folded.endsWith(' statystyki') || folded.startsWith('statystyki ');
+}
+
+export function isVoiceCounterType(type) {
+  return type === ChannelType.GuildVoice || type === ChannelType.GuildStageVoice;
 }
 
 export function isStatisticsCategoryName(name) {
@@ -113,12 +117,12 @@ export function discoverStatisticsChannels(guild, saved = {}) {
     const spec = COUNTER_LABELS[kind];
     const savedId = saved[spec.key];
     const savedChannel = savedId ? (guild?.channels?.cache?.get?.(savedId) ?? channels.find(channel => channel.id === savedId)) : null;
-    if (savedChannel?.type === ChannelType.GuildVoice) {
+    if (isVoiceCounterType(savedChannel?.type)) {
       found[spec.key] = savedChannel.id;
       continue;
     }
     const match = preferredChannel(
-      channels.filter(channel => channel.type === ChannelType.GuildVoice && counterKindFromName(channel.name) === kind),
+      channels.filter(channel => isVoiceCounterType(channel.type) && counterKindFromName(channel.name) === kind),
       null,
       guild,
       categoryId,

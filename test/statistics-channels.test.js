@@ -101,6 +101,8 @@ test('rozpoznaje kanały statystyk po zapisanych ID i po nazwach z kropką oraz 
   assert.equal(counterKindFromName('🟢・online'), 'online');
   assert.equal(counterKindFromName('🟢｜online 4'), 'online');
   assert.equal(isStatisticsPanelName('📊 · statystyki'), true);
+  assert.equal(isStatisticsPanelName('📊-statystyki'), true);
+  assert.equal(isStatisticsPanelName('statystyki'), true);
   const byName = discoverStatisticsChannels(guild, {});
   assert.deepEqual(
     [byName.categoryId, byName.onlineChannelId, byName.membersChannelId, byName.botsChannelId, byName.panelChannelId],
@@ -180,7 +182,26 @@ test('aktualizuje istniejącą wiadomość panelu #statystyki zamiast wysyłać 
   assert.equal(fixture.state.statisticsChannels.panelMessageId, firstId);
   const edited = fixture.panel.messages.store.get(firstId);
   assert.match(edited.embeds[0].data.title, /Statystyki/);
+  assert.ok(edited.embeds[0].data.fields.some(field => field.name === 'Ostatnia aktualizacja' && /<t:\d+:T>/.test(field.value) && /<t:\d+:R>/.test(field.value)));
   handlers.stopStatisticsUpdates();
+});
+
+test('publikuje nowy embed na #statystyki, gdy bot nie ma jeszcze zapisanej wiadomości', async () => {
+  const fixture = guildWithStatsChannels();
+  fixture.panel.name = '📊-statystyki';
+  const handlers = handlersFor(fixture.state);
+  await handlers.refreshStatisticsChannels(fixture.guild);
+  assert.equal(fixture.panel.sent.length, 1);
+  assert.equal(fixture.state.statisticsChannels.panelChannelId, 'panel');
+  assert.ok(fixture.state.statisticsChannels.panelMessageId);
+  handlers.stopStatisticsUpdates();
+});
+
+test('rozpoznaje licznik na kanale scenicznym i nie wymaga wcześniejszego zapisu ID', () => {
+  const fixture = guildWithStatsChannels();
+  fixture.online.type = ChannelType.GuildStageVoice;
+  const found = discoverStatisticsChannels(fixture.guild, {});
+  assert.equal(found.onlineChannelId, 'online');
 });
 
 test('strażnik rename pomija identyczną nazwę i odkłada kolejną zmianę', async () => {

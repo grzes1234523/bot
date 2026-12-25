@@ -112,17 +112,9 @@ client.once(Events.ClientReady, async ready => {
   await clearObsoleteGlobalCommands({ applicationCommands: ready.application.commands, isActive: () => !shutdownPromise, reportFailure });
   const guild = await ready.guilds.fetch(cfg.guildId).catch(() => null);
   if (!guild) console.error('Bot nie ma dostępu do głównego GUILD_ID; pozostałe serwery pozostają aktywne.');
-  for (const joined of ready.guilds.cache.values()) {
-    await initializeGuild(joined).catch(error => reportFailure(`Konfiguracja serwera ${joined?.name || 'nieznany'} (${joined?.id || 'bez id'})`, error));
-  }
-  const levelTimer = setInterval(() => levelSystem.tick().catch(error => reportFailure('Błąd XP za rozmowy', error)), 15000);
-  shutdownTimers.add(levelTimer);
-  levelTimer.unref?.();
-  await levelSystem.tick();
-  
   const refreshStats = (options = {}) => Promise.all([...client.guilds.cache.values()].map(server => featureHandlers.refreshStatisticsChannels(server, options)
     .catch(error => reportFailure('Nie udało się odświeżyć liczników serwera', error))));
-  await refreshStats({ refreshMembers: true });
+  console.log('📊 Uruchamiam automatyczne odświeżanie statystyk Discord.');
   const statisticsDataTimer = setInterval(() => Promise.all([...client.guilds.cache.values()].map(server => featureHandlers.publishStatistics(server)
     .catch(error => reportFailure('Nie udało się udostępnić statystyk panelowi', error)))), 30000);
   shutdownTimers.add(statisticsDataTimer);
@@ -133,6 +125,14 @@ client.once(Events.ClientReady, async ready => {
   const statsTimer = setInterval(() => { void refreshStats({ refreshMembers: true, counters: true, embed: true }); }, 6 * 60 * 1000);
   shutdownTimers.add(statsTimer);
   statsTimer.unref?.();
+  void refreshStats({ refreshMembers: true });
+  for (const joined of ready.guilds.cache.values()) {
+    await initializeGuild(joined).catch(error => reportFailure(`Konfiguracja serwera ${joined?.name || 'nieznany'} (${joined?.id || 'bez id'})`, error));
+  }
+  const levelTimer = setInterval(() => levelSystem.tick().catch(error => reportFailure('Błąd XP za rozmowy', error)), 15000);
+  shutdownTimers.add(levelTimer);
+  levelTimer.unref?.();
+  await levelSystem.tick();
   await proSystem.maintenance().catch(error => reportFailure('Nie udało się wznowić automatyzacji ticketów i publikacji', error));
   await communitySystem.tick().catch(error => reportFailure('Nie udało się wznowić gier', error));
   const maintenanceTimer = setInterval(() => Promise.all([proSystem.maintenance(), communitySystem.tick()]).catch(error => reportFailure('Automatyzacja ticketów lub gier nie powiodła się', error)), 60_000);
@@ -154,11 +154,15 @@ function initializeGuild(guild) {
       commands: guildRegistrationCommands,
       isActive: () => client.guilds.cache.has(guild.id) && !shutdownPromise, reportFailure });
     if (!registration.ok || !client.guilds.cache.has(guild.id)) return;
-    await publishGuildChangelog(guild, featureStore, { log: message => console.error(message), primaryGuildId: cfg.guildId, staffRoleId: cfg.staffRoleId, channelId: process.env.CHANGELOG_CHANNEL_ID });
-    await applicationStores.get(guild.id);
+    await withTimeout(
+      () => publishGuildChangelog(guild, featureStore, { log: message => console.error(message), primaryGuildId: cfg.guildId, staffRoleId: cfg.staffRoleId, channelId: process.env.CHANGELOG_CHANNEL_ID }),
+      20_000,
+      `Publikacja informacji bota na ${guild.name} przekroczyła czas.`,
+    ).catch(error => reportFailure(`Informacje bota na ${guild.name} (${guild.id})`, error));
+    await withTimeout(() => applicationStores.get(guild.id), 15_000, `Baza rekrutacji ${guild.name} nie odpowiedziała.`).catch(error => reportFailure(`Baza rekrutacji ${guild.name} (${guild.id})`, error));
     const runtime = runtimes.get(guild.id);
     if (!runtime) return;
-    await runtime.features.refreshStatisticsChannels(guild, { refreshMembers: true }).catch(error => reportFailure(`Początkowe statystyki serwera ${guild.name} (${guild.id})`, error));
+    void runtime.features.refreshStatisticsChannels(guild, { refreshMembers: true }).catch(error => reportFailure(`Początkowe statystyki serwera ${guild.name} (${guild.id})`, error));
     await runtime.recruitment.recoverUnsent(guild);
   })().finally(() => initializingGuilds.delete(guild.id));
   initializingGuilds.set(guild.id, task);
