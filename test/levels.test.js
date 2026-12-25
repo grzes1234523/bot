@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Collection } from 'discord.js';
 import fs from 'node:fs';
-import { createLevelSystem, levelDefaults, levelForXp, xpForLevel, validateLevelSettings, levelCommands, levelRanking, levelPanelRanking, buildLevelCard, buildRankingEmbed } from '../src/levels.js';
+import { createLevelSystem, levelDefaults, levelForXp, xpForLevel, validateLevelSettings, levelCommands, levelRanking, levelPanelRanking, buildLevelCard, buildRankingEmbed, migrateLevelPace, previousLevelPace, LEVEL_PACE_VERSION } from '../src/levels.js';
 
 function fixture(extra = {}) {
   let time = 1000000;
@@ -24,31 +24,60 @@ function fixture(extra = {}) {
 }
 
 test('progi poziomów i rejestracja komend', () => {
-  assert.equal(xpForLevel(2), 400);
-  for (const [xp, level] of [[0, 0], [99, 0], [100, 1], [399, 1], [400, 2]]) assert.equal(levelForXp(xp), level);
+  assert.equal(levelDefaults.messageXp, 25);
+  assert.equal(levelDefaults.messageCooldownSeconds, 25);
+  assert.equal(levelDefaults.voiceXpPerMinute, 10);
+  assert.equal(xpForLevel(1), 50);
+  assert.equal(xpForLevel(2), 200);
+  assert.equal(xpForLevel(5), 1250);
+  assert.equal(xpForLevel(10), 5000);
+  assert.equal(xpForLevel(20), 20000);
+  for (const [xp, level] of [[0, 0], [49, 0], [50, 1], [199, 1], [200, 2]]) assert.equal(levelForXp(xp), level);
   assert.deepEqual(levelCommands.map(c => c.toJSON().name), ['level', 'poziom', 'ranking', 'poziomy-ustaw']);
+});
+test('zapisane XP nie obniża poziomu po zmianie progu', () => {
+  const oldLevel = xp => Math.floor(Math.sqrt(Math.max(0, xp) / 100));
+  for (const xp of [0, 15, 50, 99, 100, 400, 900, 1600, 2500, 10000, 40000]) {
+    assert.ok(levelForXp(xp) >= oldLevel(xp), `XP ${xp} nie może obniżyć poziomu`);
+  }
+});
+test('migracja tempa XP podmienia stare wartości domyślne i zostawia własne ustawienia', () => {
+  const migrated = migrateLevelPace({ ...previousLevelPace, enabled: true, rewards: [] });
+  assert.equal(migrated.messageXp, 25);
+  assert.equal(migrated.messageCooldownSeconds, 25);
+  assert.equal(migrated.voiceXpPerMinute, 10);
+  assert.equal(migrated.xpPaceVersion, LEVEL_PACE_VERSION);
+  const custom = migrateLevelPace({ messageXp: 40, messageCooldownSeconds: 45, voiceXpPerMinute: 8, enabled: false });
+  assert.equal(custom.messageXp, 40);
+  assert.equal(custom.messageCooldownSeconds, 45);
+  assert.equal(custom.voiceXpPerMinute, 8);
+  assert.equal(custom.enabled, false);
+  const kept = migrateLevelPace({ ...previousLevelPace, xpPaceVersion: LEVEL_PACE_VERSION });
+  assert.equal(kept.messageXp, 15);
+  assert.equal(kept.messageCooldownSeconds, 60);
+  assert.equal(kept.voiceXpPerMinute, 5);
 });
 test('XP za wiadomości respektuje cooldown także po restarcie i ignoruje boty oraz inne serwery', async () => {
   const f = fixture();
   await f.system().message(f.message());
   await f.system().message(f.message());
-  assert.equal(levelRanking(f.store.snapshot(), 'guild')[0].xp, 15);
-  f.advance(60000);
+  assert.equal(levelRanking(f.store.snapshot(), 'guild')[0].xp, 25);
+  f.advance(25000);
   await f.system().message({ ...f.message(), author: { ...f.a.user, bot: true } });
   await f.system().message({ ...f.message(), guildId: 'other' });
   await f.system().message({ ...f.message(), webhookId: 'hook' });
-  assert.equal(levelRanking(f.store.snapshot(), 'guild')[0].xp, 15);
+  assert.equal(levelRanking(f.store.snapshot(), 'guild')[0].xp, 25);
   await f.system().message(f.message());
-  assert.equal(levelRanking(f.store.snapshot(), 'guild')[0].xp, 30);
+  assert.equal(levelRanking(f.store.snapshot(), 'guild')[0].xp, 50);
 });
 test('rozmowy przyznają XP po minucie, restart nie nalicza czasu offline', async () => {
   const f = fixture(); const system = f.system();
   await system.tick(); f.advance(60000); await system.tick();
-  assert.deepEqual(levelRanking(f.store.snapshot(), 'guild').map(u => u.xp), [5, 5]);
+  assert.deepEqual(levelRanking(f.store.snapshot(), 'guild').map(u => u.xp), [10, 10]);
   const restarted = f.system(); f.advance(3600000); await restarted.tick();
-  assert.equal(levelRanking(f.store.snapshot(), 'guild')[0].xp, 5);
-  f.advance(60000); await restarted.tick();
   assert.equal(levelRanking(f.store.snapshot(), 'guild')[0].xp, 10);
+  f.advance(60000); await restarted.tick();
+  assert.equal(levelRanking(f.store.snapshot(), 'guild')[0].xp, 20);
 });
 test('samotna osoba, AFK i wyciszenie nie otrzymują głosowego XP', async () => {
   const f = fixture(); const system = f.system();
@@ -70,7 +99,7 @@ test('wyjście z rozmowy resetuje niepełną minutę i nagrody roli są nadawane
   f.advance(30000); await system.tick();
   assert.equal(levelRanking(f.store.snapshot(), 'guild').length, 0);
   const roleId = '123456789012345678';
-  await f.store.update(state => { state.levels.guilds.guild = { users: { a: { xp: 90, messageCount: 0, voiceMinutes: 0 } }, settings: { ...levelDefaults, rewards: [{ level: 1, roleId }] } }; });
+  await f.store.update(state => { state.levels.guilds.guild = { users: { a: { xp: 30, messageCount: 0, voiceMinutes: 0 } }, settings: { ...levelDefaults, rewards: [{ level: 1, roleId }] } }; });
   f.guild.roles.cache.set(roleId, { id: roleId, editable: true, managed: false });
   await system.message(f.message());
   assert.deepEqual(f.roleAdds, [['a', roleId]]);
@@ -87,43 +116,43 @@ test('powiadomienie trafia na wybrany kanał tylko po przekroczeniu poziomu', as
   const f = fixture(); const sent = [];
   const channelId = '123456789012345679';
   f.guild.channels = { fetch: async id => { assert.equal(id, channelId); return { isTextBased: () => true, send: async payload => sent.push(payload) }; } };
-  await f.store.update(state => { state.levels.guilds.guild = { settings: { ...levelDefaults, announcementChannelId: channelId }, users: { a: { xp: 90, messageCount: 0, voiceMinutes: 0 } } }; });
+  await f.store.update(state => { state.levels.guilds.guild = { settings: { ...levelDefaults, announcementChannelId: channelId }, users: { a: { xp: 30, messageCount: 0, voiceMinutes: 0 } } }; });
   const system = f.system();
   await system.message(f.message());
   assert.equal(sent.length, 1);
   assert.match(sent[0].content, /awansował\(a\) na poziom \*\*1\*\*/);
   assert.deepEqual(sent[0].allowedMentions, { parse: [], users: ['a'] });
-  f.advance(60000); await system.message(f.message());
+  f.advance(25000); await system.message(f.message());
   assert.equal(sent.length, 1);
 });
 
 test('błąd kanału nie odbiera XP; pusta konfiguracja wyłącza powiadomienia', async () => {
   const f = fixture();
   f.guild.channels = { fetch: async () => { throw new Error('Missing Access'); } };
-  await f.store.update(state => { state.levels.guilds.guild = { settings: { ...levelDefaults, announcementChannelId: '123456789012345679' }, users: { a: { xp: 90, messageCount: 0, voiceMinutes: 0 } } }; });
+  await f.store.update(state => { state.levels.guilds.guild = { settings: { ...levelDefaults, announcementChannelId: '123456789012345679' }, users: { a: { xp: 30, messageCount: 0, voiceMinutes: 0 } } }; });
   await f.system().message(f.message());
-  assert.equal(levelRanking(f.store.snapshot(), 'guild')[0].xp, 105);
+  assert.equal(levelRanking(f.store.snapshot(), 'guild')[0].xp, 55);
   assert.equal(validateLevelSettings({ ...levelDefaults, announcementChannelId: '' }).announcementChannelId, null);
   assert.throws(() => validateLevelSettings({ ...levelDefaults, announcementChannelId: 'zly-kanal' }));
 });
 
 test('karta pokazuje lokalny avatar, ranking oraz XP w bieżącym poziomie',()=>{
- const card=buildLevelCard({user:{username:'Gracz',displayAvatarURL:()=> 'https://cdn.discordapp.com/avatar.png'},member:{displayName:'Nazwa serwerowa',displayAvatarURL:()=> 'https://cdn.discordapp.com/guild.png'},account:{xp:105,messageCount:7,voiceMinutes:2},rank:3,guild:{name:'Strefa'},timestamp:1000000}).toJSON();
+ const card=buildLevelCard({user:{username:'Gracz',displayAvatarURL:()=> 'https://cdn.discordapp.com/avatar.png'},member:{displayName:'Nazwa serwerowa',displayAvatarURL:()=> 'https://cdn.discordapp.com/guild.png'},account:{xp:55,messageCount:7,voiceMinutes:2},rank:3,guild:{name:'Strefa'},timestamp:1000000}).toJSON();
  assert.equal(card.title,'Karta poziomu');assert.equal(card.thumbnail.url,'https://cdn.discordapp.com/guild.png');assert.equal(card.color,0x9d5cff);
- assert.match(card.description,/User:\*\* Nazwa serwerowa/);assert.match(card.description,/Level:\*\* 1/);assert.match(card.description,/5 \/ 300 XP/);assert.match(card.description,/LEVEL 1/);assert.match(card.description,/Następny: Poziom 2/);assert.equal(card.description.match(/[█░]/g).length,20);assert.match(card.footer.text,/Strefa.*#3.*105 XP.*7.*2 min/);
+ assert.match(card.description,/User:\*\* Nazwa serwerowa/);assert.match(card.description,/Level:\*\* 1/);assert.match(card.description,/5 \/ 150 XP/);assert.match(card.description,/LEVEL 1/);assert.match(card.description,/Następny: Poziom 2/);assert.equal(card.description.match(/[█░]/g).length,20);assert.match(card.footer.text,/Strefa.*#3.*55 XP.*7.*2 min/);
 });
 test('karta nowej osoby nie wymyśla miejsca w rankingu, próg rozpoczyna nowy pasek',()=>{
- for(const xp of [0,100,400]){const card=buildLevelCard({user:{username:'Nowy'},account:{xp},rank:null}).toJSON();assert.match(card.footer.text,/Ranking —/);assert.equal(card.description.includes('█'),false);assert.match(card.description,/░{20}/);}
+ for(const xp of [0,50,200]){const card=buildLevelCard({user:{username:'Nowy'},account:{xp},rank:null}).toJSON();assert.match(card.footer.text,/Ranking —/);assert.equal(card.description.includes('█'),false);assert.match(card.description,/░{20}/);}
 });
 test('level i poziom pokazują kartę wybranej osoby bez zmiany jej XP',async()=>{
- const f=fixture();await f.store.update(s=>{s.levels.guilds.guild={users:{a:{xp:105,messageCount:1,voiceMinutes:0},b:{xp:500}},settings:levelDefaults};});
+ const f=fixture();await f.store.update(s=>{s.levels.guilds.guild={users:{a:{xp:55,messageCount:1,voiceMinutes:0},b:{xp:250}},settings:levelDefaults};});
  for(const commandName of ['level','poziom']){let reply;const calls=[];await f.system().command({commandName,guildId:'guild',guild:f.guild,user:f.b.user,options:{getUser:()=>f.a.user,getMember:()=>f.a},deferReply:async()=>{calls.push('defer');},editReply:async payload=>{reply=payload;calls.push('edit');},reply:async payload=>{reply=payload;calls.push('reply');}});assert.equal(calls[0],'defer');if(reply.files?.[0]){assert.equal(reply.files[0].name,'poziom.png');assert.equal(reply.files[0].attachment[0],0x89);}else{assert.match(reply.embeds[0].toJSON().description,/Następny: Poziom/);assert.match(reply.embeds[0].toJSON().footer.text,/Ranking #2/);}assert.deepEqual(reply.allowedMentions,{parse:[]});}
- assert.equal(levelRanking(f.store.snapshot(),'guild').find(u=>u.id==='a').xp,105);
+ assert.equal(levelRanking(f.store.snapshot(),'guild').find(u=>u.id==='a').xp,55);
 });
 test('podgląd strony używa układu User, Level, Profil i paska XP',()=>{
  const html=fs.readFileSync(new URL('../src/panel/poziomy-podglad.html',import.meta.url),'utf8');
  for(const label of ['User:','Level:','Profil:','LEVEL','progressbar'])assert.match(html,new RegExp(label));
- assert.match(html,/0 \/ 100 XP/);
+ assert.match(html,/0 \/ 50 XP/);
  assert.match(fs.readFileSync(new URL('../src/panel/index.html',import.meta.url),'utf8'),/href="\/poziomy-podglad"/);
 });
 test('ranking TOP 10 jest malejący, ma medale i miejsce wołającego poza dziesiątką',()=>{
@@ -183,16 +212,16 @@ test('awans wysyła jedną kartę końcowego poziomu na kanał wiadomości albo 
   await f.system().message({ ...f.message(), channel: sourceChannel });
   assert.equal(source.length, 1);
   assert.equal(announced.length, 0);
-  assert.match(source[0].content, /<@a> awansował\(a\) na poziom \*\*3\*\*/);
+  assert.match(source[0].content, /<@a> awansował\(a\) na poziom \*\*4\*\*/);
   assert.equal(source[0].files[0].name, 'poziom.png');
   assert.equal(source[0].files[0].attachment[0], 0x89);
   assert.deepEqual(source[0].allowedMentions, { parse: [], users: ['a'] });
   await f.store.update(state => { state.levels.guilds.guild.settings.announcementChannelId = '123456789012345679'; state.levels.guilds.guild.users.a.xp = 0; });
-  f.advance(60000);
+  f.advance(25000);
   await f.system().message({ ...f.message(), channel: sourceChannel });
   assert.equal(announced.length, 1);
   assert.equal(source.length, 1);
-  assert.match(announced[0].content, /poziom \*\*3\*\*/);
+  assert.match(announced[0].content, /poziom \*\*4\*\*/);
   assert.match(fs.readFileSync(new URL('../src/panel/index.html', import.meta.url), 'utf8'), /id="levelAnnounceCard"[^>]*>\s*Wysyłaj kartę przy awansie/);
   assert.equal(validateLevelSettings({ ...levelDefaults, announceCard: false }).announceCard, false);
   assert.equal(validateLevelSettings({ ...levelDefaults, announceCard: undefined }).announceCard, true);
@@ -202,13 +231,13 @@ test('błąd i limit czasu karty awansu zostawiają dotychczasowy tekst', async 
   const sent = [];
   const channel = { isTextBased: () => true, send: async payload => sent.push(payload) };
   const failing = fixture({ renderLevelCard: async () => { throw new Error('canvas padł'); }, levelCardLog: message => logs.push(message) });
-  await failing.store.update(state => { state.levels.guilds.guild = { settings: { ...levelDefaults }, users: { a: { xp: 90, messageCount: 0, voiceMinutes: 0 } } }; });
+  await failing.store.update(state => { state.levels.guilds.guild = { settings: { ...levelDefaults }, users: { a: { xp: 30, messageCount: 0, voiceMinutes: 0 } } }; });
   await failing.system().message({ ...failing.message(), channel });
   assert.equal(sent.length, 1);
   assert.equal(sent[0].files, undefined);
   assert.match(sent[0].content, /zdobywa \*\*poziom 1\*\*/);
   assert.match(logs[0], /\[poziom\].*canvas padł/);
-  assert.equal(levelRanking(failing.store.snapshot(), 'guild')[0].xp, 105);
+  assert.equal(levelRanking(failing.store.snapshot(), 'guild')[0].xp, 55);
   const slow = [];
   const timed = fixture({
     renderLevelCard: () => new Promise(resolve => setTimeout(() => resolve(Buffer.from([0x89, 0, 0, 0, 0, 0, 0, 0])), 200)),
@@ -216,7 +245,7 @@ test('błąd i limit czasu karty awansu zostawiają dotychczasowy tekst', async 
     levelCardLog: message => logs.push(message),
   });
   const slowChannel = { isTextBased: () => true, send: async payload => slow.push(payload) };
-  await timed.store.update(state => { state.levels.guilds.guild = { settings: { ...levelDefaults, announceCard: true }, users: { a: { xp: 90, messageCount: 0, voiceMinutes: 0 } } }; });
+  await timed.store.update(state => { state.levels.guilds.guild = { settings: { ...levelDefaults, announceCard: true }, users: { a: { xp: 30, messageCount: 0, voiceMinutes: 0 } } }; });
   const started = Date.now();
   await timed.system().message({ ...timed.message(), channel: slowChannel });
   assert.ok(Date.now() - started < 1000);
@@ -225,10 +254,10 @@ test('błąd i limit czasu karty awansu zostawiają dotychczasowy tekst', async 
   const quiet = [];
   const muted = fixture({ renderLevelCard: async () => { throw new Error('nie powinno rysować'); } });
   const quietChannel = { isTextBased: () => true, send: async payload => quiet.push(payload) };
-  await muted.store.update(state => { state.levels.guilds.guild = { settings: { ...levelDefaults, announceCard: false }, users: { a: { xp: 90, messageCount: 0, voiceMinutes: 0 } } }; });
+  await muted.store.update(state => { state.levels.guilds.guild = { settings: { ...levelDefaults, announceCard: false }, users: { a: { xp: 30, messageCount: 0, voiceMinutes: 0 } } }; });
   await muted.system().message({ ...muted.message(), channel: quietChannel });
   assert.equal(quiet.length, 0);
-  assert.equal(levelRanking(muted.store.snapshot(), 'guild')[0].xp, 105);
+  assert.equal(levelRanking(muted.store.snapshot(), 'guild')[0].xp, 55);
 });
 test('ranking panelu ma cztery kolumny, a poziom pochodzi z XP', () => {
   const html = fs.readFileSync(new URL('../src/panel/index.html', import.meta.url), 'utf8');
@@ -246,7 +275,7 @@ test('ranking panelu ma cztery kolumny, a poziom pochodzi z XP', () => {
     a: { name: 'Grzegorz', xp: 1600, level: 0, messageCount: 4, voiceMinutes: 9 },
     b: { name: 'youn_jung', xp: 15, level: 0, messageCount: 1 },
   } } } } }, 'g');
-  assert.deepEqual(ranked.map(user => [user.name, user.level, user.xp]), [['Grzegorz', 4, 1600], ['youn_jung', 0, 15]]);
+  assert.deepEqual(ranked.map(user => [user.name, user.level, user.xp]), [['Grzegorz', 5, 1600], ['youn_jung', 0, 15]]);
   assert.equal('messageCount' in ranked[0], false);
-  assert.equal(levelForXp(60), 0);
+  assert.equal(levelForXp(60), 1);
 });

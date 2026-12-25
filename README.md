@@ -235,7 +235,7 @@ Panel WWW ma sekcję **Tłumacz**: lista reguł, dodawanie i usuwanie kanałów 
 
 ## Poziomy aktywności
 
-Moduł Poziomy przyznaje domyślnie 15 XP za wiadomość (raz na 60 sekund) i 5 XP za pełną minutę rozmowy. Rozmowa wymaga co najmniej dwóch aktywnych osób; boty, AFK, wyciszenie i ogłuszenie są pomijane. Poziom wyznacza próg `100 × poziom²`. Czas offline nie jest doliczany.
+Moduł Poziomy przyznaje domyślnie 25 XP za wiadomość (raz na 25 sekund) i 10 XP za pełną minutę rozmowy. Rozmowa wymaga co najmniej dwóch aktywnych osób; boty, AFK, wyciszenie i ogłuszenie są pomijane. Poziom wyznacza próg `50 × poziom²` (poziom 1: 50 XP, poziom 2: 200 XP, poziom 5: 1 250 XP, poziom 10: 5 000 XP). Czas offline nie jest doliczany. Zapisane XP użytkowników zostaje bez zmian; po zmianie progu poziom może tylko wzrosnąć albo zostać ten sam. Serwery, które nadal miały stare tempo 15 XP / 60 s / 5 XP, dostają nowe wartości domyślne. Własne ustawienia z panelu zostają.
 
 Komendy `/level [uzytkownik]`, `/ranking` i administracyjna `/poziomy-ustaw wlaczone` rejestrują się przy uruchomieniu bota. Panel `#module-poziomy` pozwala włączać źródła XP, zmieniać tempo oraz definiować maksymalnie 20 ról nagród. Bot wymaga Zarządzania rolami i wyższej roli niż nagroda. Role otrzymuje się przy następnej nagrodzie XP; wyłączenie modułu zachowuje postęp. Dane są przechowywane we wspólnym dokumencie features PostgreSQL, oddzielnie dla serwera.
 

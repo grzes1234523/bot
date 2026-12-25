@@ -1,6 +1,18 @@
 /** Jedno źródło wpisów o zmianach bota i strony. Daty pochodzą z historii gita. */
 export const changelogReleases = [
   {
+    id: '2026.12.25-poziomy',
+    version: '2026.12.25-poziomy',
+    date: '2026-12-25',
+    zmienione: [
+      'Poziomy rosną szybciej: 25 XP za wiadomość co 25 sekund, 10 XP za minutę rozmowy i próg 50 × poziom².',
+      'Poziom 1 wymaga 50 XP, poziom 10 wymaga 5 000 XP. Zapisane XP zostaje, więc dotychczasowy poziom nie spada.',
+      'Serwery ze starym tempem 15 XP / 60 s / 5 XP dostają nowe wartości. Własne ustawienia panelu zostają.',
+    ],
+    dodane: [],
+    usuniete: [],
+  },
+  {
     id: '2026.12.25-wlasciciel',
     version: '2026.12.25-wlasciciel',
     date: '2026-12-25',

@@ -2,10 +2,13 @@ import { EmbedBuilder, MessageFlags, SlashCommandBuilder } from 'discord.js';
 import { hasAdminAccess } from './guild-store.js';
 import { withTimeout } from './async-operation.js';
 import { cachedGuildBackground, renderLevelCardPng } from './level-card.js';
+import { LEVEL_PACE_VERSION, XP_LEVEL_FACTOR, levelPaceDefaults, migrateLevelPace } from './level-pace.js';
+
+export { LEVEL_PACE_VERSION, XP_LEVEL_FACTOR, migrateLevelPace, migrateStoredLevelPaces, previousLevelPace } from './level-pace.js';
 
 const LEVEL_CARD_TIMEOUT_MS = 2500;
 
-export const levelDefaults = { enabled: true, messagesEnabled: true, voiceEnabled: true, announceCard: true, messageXp: 15, messageCooldownSeconds: 60, voiceXpPerMinute: 5, announcementChannelId: null, rewards: [] };
+export const levelDefaults = { enabled: true, messagesEnabled: true, voiceEnabled: true, announceCard: true, ...levelPaceDefaults, announcementChannelId: null, rewards: [] };
 const levelCardCommand=name=>new SlashCommandBuilder().setName(name).setDescription('Pokazuje kartę poziomu, ranking i pasek XP.').addUserOption(o=>o.setName('uzytkownik').setDescription('Osoba, której poziom chcesz sprawdzić'));
 export const levelCommands = [
   levelCardCommand('level'),
@@ -14,9 +17,9 @@ export const levelCommands = [
   new SlashCommandBuilder().setName('poziomy-ustaw').setDescription('Włącza lub wyłącza system poziomów.')
     .addBooleanOption(o => o.setName('wlaczone').setDescription('Czy zbierać XP za aktywność?').setRequired(true)),
 ];
-export const xpForLevel = level => 100 * Math.max(0, level) ** 2;
-export const levelForXp = xp => Math.floor(Math.sqrt(Math.max(0, Number(xp) || 0) / 100));
-export function levelSettings(state, guildId) { return { ...levelDefaults, ...(state.levels?.guilds?.[guildId]?.settings ?? {}) }; }
+export const xpForLevel = level => XP_LEVEL_FACTOR * Math.max(0, level) ** 2;
+export const levelForXp = xp => Math.floor(Math.sqrt(Math.max(0, Number(xp) || 0) / XP_LEVEL_FACTOR));
+export function levelSettings(state, guildId) { return { ...levelDefaults, ...migrateLevelPace(state.levels?.guilds?.[guildId]?.settings ?? {}) }; }
 export function levelRanking(state, guildId) {
   return Object.entries(state.levels?.guilds?.[guildId]?.users ?? {}).map(([id, user]) => ({ ...user, id, level: levelForXp(user.xp) }))
     .sort((a, b) => b.xp - a.xp || a.id.localeCompare(b.id));
@@ -44,12 +47,15 @@ export function validateLevelSettings(body) {
     if (!Number.isInteger(reward.level) || reward.level < 1 || reward.level > 1000 || !/^\d{17,20}$/.test(reward.roleId) || seen.has(reward.roleId)) throw new Error('Sprawdź poziomy i role nagród; role nie mogą się powtarzać.');
     seen.add(reward.roleId);
   }
-  return { ...Object.fromEntries([...Object.keys(levelDefaults)].map(key => [key, body[key]])), announcementChannelId: body.announcementChannelId || null, announceCard };
+  return { ...Object.fromEntries([...Object.keys(levelDefaults)].map(key => [key, body[key]])), announcementChannelId: body.announcementChannelId || null, announceCard, xpPaceVersion: LEVEL_PACE_VERSION };
 }
 function ensureGuild(state, guildId) {
   state.levels ??= { guilds: {} };
   state.levels.guilds ??= {};
-  return state.levels.guilds[guildId] ??= { settings: { ...levelDefaults }, users: {} };
+  const guild = state.levels.guilds[guildId] ??= { settings: { ...levelDefaults }, users: {} };
+  guild.settings = { ...levelDefaults, ...migrateLevelPace(guild.settings ?? {}) };
+  guild.users ??= {};
+  return guild;
 }
 
 export function buildLevelCard({user,member,account,rank,guild,timestamp=Date.now()}) {

@@ -27,6 +27,7 @@ test('wpisy changelogu mają datę, wersję i trzy sekcje', () => {
   const registration = releases.find(release => release.id === '2026.12.22-rejestracja');
   const translator = releases.find(release => release.id === '2026.12.25-tlumacz');
   const dave = releases.find(release => release.id === '2026.12.25-dave');
+  const levels = releases.find(release => release.id === '2026.12.25-poziomy');
   assert.equal(commands.date, '2026-12-22');
   assert.match(commands.zmienione.join(' '), /default_member_permissions|Administrator/);
   assert.equal(registration.date, '2026-12-22');
@@ -39,6 +40,8 @@ test('wpisy changelogu mają datę, wersję i trzy sekcje', () => {
   assert.match(translator.dodane.join(' '), /Tłumacz/);
   assert.equal(dave.date, '2026-12-25');
   assert.match(dave.dodane.join(' ') + dave.zmienione.join(' '), /DAVE|davey|0\.19\.2/);
+  assert.equal(levels.date, '2026-12-25');
+  assert.match(levels.zmienione.join(' '), /25 XP|25 sekund|50 × poziom/);
   assert.throws(() => parseRelease({ id: 'zly', version: '1', date: 'wczoraj', zmienione: [], dodane: [], usuniete: [] }));
 });
 
