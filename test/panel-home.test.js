@@ -45,7 +45,7 @@ test('centrum dowodzenia jest widokiem #server-control i aliasu #server-dashboar
 test('z centrum dowodzenia da się dojść do istniejących modułów i listy kanałów', () => {
   const moduleLinks = [
     '#server-dashboard', '#server-control', '#module-statystyki', '#module-aktywnosc', '#module-powitania-pozegnania',
-    '#module-ekonomia', '#module-poziomy', '#module-auto-kanaly', '#module-zabawy', '#module-pomysly',
+    '#module-ekonomia', '#module-poziomy', '#module-auto-kanaly', '#module-zabawy', '#module-pomysly', '#module-tlumacz',
     '#module-moderacja', '#module-auto-mod', '#module-moderowane-kanaly', '#module-tickets', '#module-weryfikacja',
     '#module-logi', '#module-automatyzacje',
   ];

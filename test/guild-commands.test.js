@@ -9,6 +9,7 @@ import { welcomeCommands, farewellCommands } from '../src/welcome.js';
 import { communityCommands } from '../src/community.js';
 import { changelogCommands } from '../src/changelog.js';
 import { proCommands } from '../src/pro-system.js';
+import { translatorCommands } from '../src/translator.js';
 
 const GUILD_COMMAND_LIMIT = 100;
 const NAME_PATTERN = /^[-_\p{L}\p{N}\p{sc=Deva}\p{sc=Thai}]{1,32}$/u;
@@ -103,6 +104,7 @@ test('komendy gildii mają unikalne, poprawne nazwy i mieszczą się w limicie D
     ...welcomeCommands,
     ...farewellCommands,
     ...communityCommands,
+    ...translatorCommands,
     ...changelogCommands,
     ...proCommands,
   ];
@@ -121,7 +123,7 @@ test('komendy gildii mają unikalne, poprawne nazwy i mieszczą się w limicie D
     assert.equal(payload.default_member_permissions ?? null, null, payload.name);
     assertOptions(payload.options, payload.name, true);
   }
-  for (const name of ['rozbuduj-serwer', 'rekrutacja-panel', 'wyczysc', 'mute', 'ban', 'level', 'powitanie-ustaw', 'pozegnanie-ustaw', 'zabawa', 'aktualizacja', 'ticket', 'ticket-admin', 'embed']) {
+  for (const name of ['rozbuduj-serwer', 'rekrutacja-panel', 'wyczysc', 'mute', 'ban', 'level', 'powitanie-ustaw', 'pozegnanie-ustaw', 'zabawa', 'aktualizacja', 'ticket', 'ticket-admin', 'embed', 'tlumacz', 'tlumacz-kanal', 'tlumacz-glosowy']) {
     assert.ok(names.includes(name), name);
   }
 });

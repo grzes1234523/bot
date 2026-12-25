@@ -23,6 +23,7 @@ export const initialState = () => ({
   changelog: {},
   changelogPosts: {},
   levelCardBackgrounds: {},
+  translator: { guilds: {} },
 });
 
 export class FeatureStore {
@@ -81,6 +82,8 @@ export class FeatureStore {
     state.changelog = { ...(state.changelog ?? {}) };
     state.changelogPosts = { ...(state.changelogPosts ?? {}) };
     state.levelCardBackgrounds = { ...(state.levelCardBackgrounds ?? {}) };
+    state.translator = { guilds: {}, ...(state.translator ?? {}) };
+    state.translator.guilds ??= {};
     return state;
   }
 

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import {
-  Client, Events, GatewayIntentBits, MessageFlags,
+  Client, Events, GatewayIntentBits, MessageFlags, Partials,
 } from 'discord.js';
 import { readConfig } from './config.js';
 import { clearObsoleteGlobalCommands, registerGuildCommands } from './command-registration.js';
@@ -22,6 +22,7 @@ import { welcomeCommands, farewellCommands } from './welcome.js';
 import { communityCommands } from './community.js';
 import { createServerBuilderSystem, serverBuilderCommands } from './server-builder.js';
 import { commandFailureMessage } from './guild-store.js';
+import { createTranslatorSystem, isTranslatorCommand } from './translator.js';
 const cfg = readConfig();
 const dataDirectory = process.env.STREFA_BOT_DATA_DIR?.trim() || path.join(process.cwd(), 'data');
 const store = new ApplicationStore(path.join(dataDirectory, 'applications.json'));
@@ -35,8 +36,10 @@ const client = new Client({ intents: [
   GatewayIntentBits.GuildPresences,
   GatewayIntentBits.GuildVoiceStates,
   GatewayIntentBits.GuildMessages,
+  GatewayIntentBits.GuildMessageReactions,
   GatewayIntentBits.GuildModeration,
-] });
+  GatewayIntentBits.MessageContent,
+], partials: [Partials.Message, Partials.Channel, Partials.Reaction] });
 const statusReporter = new BotStatusReporter({
   client, cfg,
   getChannelId:()=>featureStore.snapshot().botStatusChannelId,
@@ -47,6 +50,7 @@ const runtimes = createGuildRuntimes({ client, cfg, applicationStore: store, app
 const featureHandlers = runtimes.features;
 const proSystem = createProSystem({ client, featureStore, cfg });
 const serverBuilder = createServerBuilderSystem({ client });
+const translatorSystem = createTranslatorSystem({ client, featureStore, cfg, reportFailure });
 const levelSystem = runtimes.levels;
 const welcomeSystem = runtimes.welcome;
 const farewellSystem = runtimes.farewell;
@@ -185,6 +189,11 @@ client.on(Events.InteractionCreate, async interaction => {
     catch (error) { reportFailure('Błąd konfiguracji powitań', error); await replyFailure(interaction, error); }
     return;
   }
+  if (interaction.isChatInputCommand() && isTranslatorCommand(interaction.commandName)) {
+    try { await translatorSystem.command(interaction); }
+    catch (error) { reportFailure('Błąd tłumacza', error); await replyFailure(interaction, error); }
+    return;
+  }
   if (interaction.isChatInputCommand() && interaction.commandName === 'aktualizacja') {
     try { await handleChangelogCommand(interaction, featureStore); }
     catch (error) { reportFailure('Błąd zapisu aktualizacji', error); if (!interaction.replied && !interaction.deferred) await interaction.reply({...failurePayload(interaction, error),flags:MessageFlags.Ephemeral}).catch(()=>{}); }
@@ -232,7 +241,10 @@ client.on(Events.ShardReconnecting, () => { void publishWorkerStatus(false, 'Bot
 client.on(Events.ShardResume, () => { void statusReporter.online(); void publishWorkerStatus(); });
 client.on(Events.VoiceStateUpdate, (oldState, newState) => featureHandlers.voiceState(oldState, newState));
 client.on(Events.VoiceStateUpdate, (oldState, newState) => levelSystem.voiceState(oldState, newState));
+client.on(Events.VoiceStateUpdate, (oldState, newState) => translatorSystem.voiceState(oldState, newState).catch(error => reportFailure('Błąd stanu tłumacza głosowego', error)));
 client.on(Events.MessageCreate, message => levelSystem.message(message).catch(error => reportFailure('Błąd XP za wiadomość', error)));
+client.on(Events.MessageCreate, message => translatorSystem.message(message).catch(error => reportFailure('Błąd tłumacza kanału', error)));
+client.on(Events.MessageReactionAdd, (reaction, user) => translatorSystem.reaction(reaction, user).catch(error => reportFailure('Błąd tłumaczenia z reakcji', error)));
 client.on(Events.GuildMemberAdd, member => welcomeSystem.memberJoined(member).catch(error => reportFailure('Nie udało się wysłać powitania', error)));
 client.on(Events.GuildMemberRemove, member => farewellSystem.memberLeft(member).catch(error => reportFailure('Nie udało się wysłać pożegnania', error)));
 client.on(Events.GuildMemberAdd, member => featureHandlers.memberChanged(member, true).catch(error => reportFailure('Błąd logu dołączenia', error)));

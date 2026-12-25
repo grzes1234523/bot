@@ -27,4 +27,4 @@ jobs:
         run: npm run check
       - name: Sprawdź pliki wdrożeniowe
         run: >-
-          node --input-type=module -e "import fs from 'node:fs'; for (const file of ['.env.example','.gitignore','README.md','render.yaml','migrations/001_json_documents.sql','migrations/002_ticket_embed_relations.sql']) { if (!fs.existsSync(file)) throw new Error('Brak wymaganego pliku: ' + file); }"
+          node --input-type=module -e "import fs from 'node:fs'; for (const file of ['.env.example','.gitignore','README.md','render.yaml','migrations/001_json_documents.sql','migrations/002_ticket_embed_relations.sql','migrations/003_translator.sql']) { if (!fs.existsSync(file)) throw new Error('Brak wymaganego pliku: ' + file); }"

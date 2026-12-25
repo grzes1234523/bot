@@ -20,7 +20,7 @@ Bot Discord oparty na discord.js: rekrutacja, statystyki, ekonomia, auto kanały
 
 **Uprawnienia bota:** zaproś bota linkiem z panelu, komendą `/zapros` albo trasą `/invite`. Link żąda uprawnienia **Administrator** (`permissions=8`) oraz scope `bot applications.commands`, żeby bot dostał wszystkie uprawnienia Discord. Rola bota musi znajdować się **wyżej** niż `ACCEPTED_ROLE_ID`. Komendy slash są widoczne w pickerze `/`; uprawnienia administracyjne i moderacyjne sprawdza bot w trakcie obsługi, a właściciel serwera zawsze może je uruchomić.
 
-Jeśli włączysz statystyki statusu członków, w Discord Developer Portal → Bot włącz uprzywilejowane **Server Members Intent** i **Presence Intent**. Kod używa tych intencji; Discord może odmówić połączenia, jeśli nie są dozwolone w ustawieniach aplikacji.
+Jeśli włączysz statystyki statusu członków, w Discord Developer Portal → Bot włącz uprzywilejowane **Server Members Intent** i **Presence Intent**. Kod używa tych intencji; Discord może odmówić połączenia, jeśli nie są dozwolone w ustawieniach aplikacji. Tłumacz kanałowy wymaga też **Message Content Intent**, żeby bot widział treść wiadomości do automatycznego tłumaczenia.
 
 ## Moduły dodatkowe
 
@@ -219,6 +219,19 @@ Panel pokazuje liczniki i listę ostatnich podań bez odpowiedzi kandydatów; de
 ## Usuwanie wiadomości
 
 `/wyczysc liczba:50` usuwa ostatnie wiadomości na bieżącym kanale; opcjonalne `kanal` pozwala wybrać inny kanał tekstowy. Zakres to 1–100 wiadomości. Bot pomija wiadomości starsze niż 14 dni, pokazuje faktyczną liczbę usuniętych i zapisuje zbiorczy log moderacyjny. Użytkownik i bot muszą mieć na wybranym kanale uprawnienia Wyświetlanie kanału, Czytanie historii i Zarządzanie wiadomościami. Odpowiedź komendy jest prywatna. Komenda rejestruje się po uruchomieniu bota.
+
+## Tłumacz kanałowy i głosowy
+
+Moduł **Translator kanałowy i głosowy** obsługuje 21 języków: polski, holenderski, rosyjski, niemiecki, węgierski, rumuński, tajski, wietnamski, koreański, turecki, czeski, chiński uproszczony, hiszpański, włoski, chiński tradycyjny, francuski, ukraiński, szwedzki, portugalski brazylijski, angielski (USA) i japoński.
+
+- `/tlumacz tekst: jezyk:` tłumaczy dowolny tekst i sam wykrywa język źródłowy. Opcja `zrodlo` pozwala wskazać język ręcznie.
+- `/tlumacz-kanal wlacz|wylacz|lista|mostek` zapisuje automatyczne tłumaczenie kanału albo dwukierunkowy mostek dwóch kanałów we wspólnej bazie PostgreSQL.
+- Reakcja z flagą języka tłumaczy wskazaną wiadomość, jeśli ta funkcja jest włączona.
+- `/tlumacz-glosowy dolacz|mow|kanal|zatrzymaj|status` dołącza do kanału głosowego i odczytuje tłumaczenia kolejką, bez nakładania wypowiedzi.
+
+Tłumaczenie tekstu i synteza mowy działają bez płatnych kluczy. Opcjonalnie możesz ustawić `DEEPL_API_KEY` albo `OPENAI_API_KEY`. Rozpoznawanie mowy na żywo wymaga `OPENAI_API_KEY` albo `GROQ_API_KEY`; bez nich bot działa dalej i pokazuje polską informację. W Discord Developer Portal włącz **Message Content Intent**, aby bot widział treść wiadomości na kanałach z automatycznym tłumaczeniem.
+
+Panel WWW ma sekcję **Tłumacz**: lista reguł, dodawanie i usuwanie kanałów oraz domyślny język i kanał tłumacza głosowego. Konfiguracja jest w dokumencie `features` oraz w tabelach `translator_channel_rules` i `translator_voice_defaults`.
 
 ## Poziomy aktywności
 

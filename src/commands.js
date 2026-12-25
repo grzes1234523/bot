@@ -6,6 +6,7 @@ import { communityCommands } from './community.js';
 import { serverBuilderCommands } from './server-builder.js';
 import { changelogCommands } from './changelog.js';
 import { proCommands } from './pro-system.js';
+import { translatorCommands } from './translator.js';
 
 const applicationId = command => command.addStringOption(opt =>
   opt.setName('id').setDescription('ID podania, np. A3D4F501').setRequired(true));
@@ -56,5 +57,5 @@ for(const command of recruitmentCommands){
   command.setDMPermission(false);
 }
 
-export const commands = [...serverBuilderCommands, ...recruitmentCommands, ...featureCommands, ...levelCommands, ...welcomeCommands, ...farewellCommands, ...communityCommands];
+export const commands = [...serverBuilderCommands, ...recruitmentCommands, ...featureCommands, ...levelCommands, ...welcomeCommands, ...farewellCommands, ...communityCommands, ...translatorCommands];
 export const guildRegistrationCommands = [...commands, ...changelogCommands, ...proCommands];

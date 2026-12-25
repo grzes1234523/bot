@@ -9,7 +9,7 @@ import {welcomeCommands,createWelcomeSystem} from '../src/welcome.js';
 import {levelCommands,createLevelSystem} from '../src/levels.js';
 import {changelogCommands,handleChangelogCommand} from '../src/changelog.js';
 import {clearMessagesCommand} from '../src/clear-messages.js';
-const publicNames=new Set(['zapros','statystyki','ekonomia-portfel','ekonomia-daily','ekonomia-praca','ekonomia-przelej','ekonomia-ranking','ekonomia-bank','level','poziom','ranking','zabawa','pomysl','rekrutacja-status','rekrutacja-moje','rekrutacja-pomoc']);
+const publicNames=new Set(['zapros','statystyki','ekonomia-portfel','ekonomia-daily','ekonomia-praca','ekonomia-przelej','ekonomia-ranking','ekonomia-bank','level','poziom','ranking','zabawa','pomysl','rekrutacja-status','rekrutacja-moje','rekrutacja-pomoc','tlumacz','tlumacz-glosowy']);
 const ownerOnlyNames=new Set(['rozbuduj-serwer','przebuduj-serwer','serwer-przebuduj']);
 const guildOnlyAdmin=new Set([...recruitmentCommands,...featureCommands,...welcomeCommands,...changelogCommands,clearMessagesCommand].filter(c=>!publicNames.has(c.name)).map(c=>c.name));
 test('wszystkie komendy slash są widoczne w pickerze Discorda bez default_member_permissions',()=>{
