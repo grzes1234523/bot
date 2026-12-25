@@ -1,6 +1,19 @@
 /** Jedno źródło wpisów o zmianach bota i strony. Daty pochodzą z historii gita. */
 export const changelogReleases = [
   {
+    id: '2026.12.25-statystyki-live',
+    version: '2026.12.25-statystyki-live',
+    date: '2026-12-25',
+    zmienione: [
+      'Automatyczne statystyki startują od razu po zalogowaniu bota i nie czekają na inne zadania startowe.',
+      'Panel #statystyki sam znajduje albo publikuje embed i pokazuje czas ostatniej aktualizacji.',
+    ],
+    dodane: [
+      'Logi 📊 Statystyki pokazują znalezione kanały, wyliczone liczby oraz czy Discord przyjął zmianę nazwy albo edycję panelu.',
+    ],
+    usuniete: [],
+  },
+  {
     id: '2026.12.25-statystyki',
     version: '2026.12.25-statystyki',
     date: '2026-12-25',

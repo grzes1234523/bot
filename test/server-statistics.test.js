@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Collection } from 'discord.js';
-import { collectServerStatistics, readServerStatistics, createStatisticsMemberLoader } from '../src/server-statistics.js';
+import { collectLiveServerStatistics, collectServerStatistics, readServerStatistics, createStatisticsMemberLoader } from '../src/server-statistics.js';
 import { createFeatureHandlers } from '../src/features.js';
 
 function guildFixture() {
@@ -44,11 +44,11 @@ test('pełny cache nie pobiera ponownie członków przy kolejnych odświeżeniac
 });
 test('wymuszone odświeżenie pobiera członków razem z obecnościami',async()=>{
  const guild=guildFixture();let calls=0,options=null;guild.members.fetch=async value=>{calls++;options=value;};
- const ensure=createStatisticsMemberLoader();assert.equal(await ensure(guild,{refresh:true}),true);assert.equal(calls,1);assert.deepEqual(options,{withPresences:true});
+ const ensure=createStatisticsMemberLoader();assert.equal(await ensure(guild,{refresh:true}),true);assert.equal(calls,1);assert.equal(options.withPresences,true);
 });
 test('jednoczesne odświeżenia współdzielą jedno pobranie',async()=>{
  const guild=guildFixture();guild.memberCount=4;let calls=0,finish;guild.members.fetch=()=>{calls++;return new Promise(resolve=>{finish=()=>{guild.members.cache.set('new',{user:{bot:false}});resolve();};});};
- const ensure=createStatisticsMemberLoader();const first=ensure(guild);const second=ensure(guild);finish();assert.deepEqual(await Promise.all([first,second]),[true,true]);assert.equal(calls,1);
+ const ensure=createStatisticsMemberLoader();const first=ensure(guild);const second=ensure(guild);await Promise.resolve();finish();assert.deepEqual(await Promise.all([first,second]),[true,true]);assert.equal(calls,1);
 });
 test('limit Gateway zachowuje dane i respektuje Retry after, potem ponawia',async()=>{
  const guild=guildFixture();guild.memberCount=4;let clock=100000,calls=0;
@@ -63,4 +63,16 @@ test('niepełne dane nie nadpisują kanałów ani opublikowanych statystyk',asyn
  const previous={members:3};const state={autoChannels:{createdIds:[]},serverStatistics:previous,statisticsChannels:{membersChannelId:'test'}};
  const handlers=createFeatureHandlers({client:{},cfg:{guildId:'guild'},featureStore:{snapshot:()=>structuredClone(state),update:async fn=>fn(state)}});
  await handlers.refreshStatisticsChannels(guild);assert.deepEqual(state.serverStatistics,previous);
+});
+test('liczniki na żywo korzystają z memberCount i cache presence, gdy lista nie jest pełna',()=>{
+ const guild=guildFixture();guild.memberCount=4;guild.presences={cache:new Collection([['human',{status:'online'}]])};
+ guild.members.cache.get('human').presence=null;
+ const live=collectLiveServerStatistics(guild);
+ assert.equal(live.complete,false);assert.equal(live.members,4);assert.equal(live.online,2);
+});
+test('gdy withPresences pada, loader pobiera członków bez obecności',async()=>{
+ const guild=guildFixture();guild.memberCount=4;const calls=[];
+ guild.members.fetch=async options=>{calls.push(options?.withPresences===true);if(options?.withPresences)throw new Error('Presence fetch failed');guild.members.cache.set('new',{user:{bot:false},presence:{status:'online'}});};
+ const ensure=createStatisticsMemberLoader({timeoutMs:50});
+ assert.equal(await ensure(guild,{refresh:true}),true);assert.deepEqual(calls,[true,false]);assert.equal(guild.members.cache.size,4);
 });

@@ -16,13 +16,15 @@ import {
 
 import { logSettings } from './log-settings.js';
 import { clearMessages, clearMessagesCommand } from './clear-messages.js';
-import { collectServerStatistics, ensureStatisticsMembers } from './server-statistics.js';
+import { collectLiveServerStatistics, collectServerStatistics, ensureStatisticsMembers } from './server-statistics.js';
+import { withTimeout } from './async-operation.js';
 import {
   STATISTICS_EVENT_DEBOUNCE_MS,
   createChannelRenameGuard,
   discoverStatisticsChannels,
   formatCounterChannelName,
   isStatisticsEmbedMessage,
+  isVoiceCounterType,
   retryAfterMs,
   statisticsSettingsChanged,
 } from './statistics-channels.js';
@@ -127,13 +129,14 @@ export function createFeatureHandlers({
 
   async function statisticsEmbed(guild) {
     const complete = await ensureStatisticsMembers(guild);
-    const humans = guild.members.cache.filter(member => !member.user.bot).size;
-    const bots = guild.members.cache.filter(member => member.user.bot).size;
+    const humans = guild.members.cache.filter(member => !member.user?.bot).size;
+    const bots = guild.members.cache.filter(member => member.user?.bot).size;
     const channels = guild.channels?.cache;
     const textChannels = channels?.filter(channel => [ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildForum, ChannelType.GuildMedia].includes(channel.type)).size ?? 0;
     const voiceChannels = channels?.filter(channel => [ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(channel.type)).size ?? 0;
     const categories = channels?.filter(channel => channel.type === ChannelType.GuildCategory).size ?? 0;
-    const apps = applicationStore?.list?.() ?? [];
+    let apps = [];
+    try { apps = applicationStore?.list?.() ?? []; } catch { apps = []; }
     const counts = Object.fromEntries(['pending', 'accepted', 'rejected', 'closed'].map(status => [status, apps.filter(app => app.status === status).length]));
     const state = featureStore.snapshot();
     const economy = state.economy ?? {};
@@ -152,6 +155,7 @@ export function createFeatureHandlers({
         { name: '📨 Podania', value: `${apps.length} razem\nOczekujące: ${counts.pending} · Zaakceptowane: ${counts.accepted} · Odrzucone: ${counts.rejected}`, inline: false },
         { name: '🪙 Ekonomia', value: `${totalCoins.toLocaleString('pl-PL')} ${state.economyConfig?.currencySymbol ?? 'StrefaCoins'} w ${Object.keys(economy).length} portfelach`, inline: false },
         { name: '📅 Utworzono', value: `<t:${created}:D>`, inline: true },
+        { name: 'Ostatnia aktualizacja', value: `<t:${Math.floor(now() / 1000)}:T> · <t:${Math.floor(now() / 1000)}:R>`, inline: false },
       )
       .setFooter({ text: 'Strefa Gry i Rozrywki • Panel odświeża się automatycznie' })
       .setTimestamp();
@@ -160,16 +164,24 @@ export function createFeatureHandlers({
     return embed;
   }
 
+  async function persistQuietly(label, change) {
+    try {
+      await withTimeout(() => featureStore.update(change), 8000, `Zapis ${label} przekroczył czas.`);
+    } catch (error) {
+      console.warn(`Nie udało się zapisać ${label}:`, error.message);
+    }
+  }
+
   async function publishStatistics(guild, { refreshMembers = false } = {}) {
     await ensureStatisticsMembers(guild, { refresh: refreshMembers });
     const statistics = collectServerStatistics(guild);
-    if (statistics) await featureStore.update(state => { state.serverStatistics = statistics; });
+    if (statistics) await persistQuietly('statystyk panelu', state => { state.serverStatistics = statistics; });
     return statistics;
   }
 
-  async function loadGuildChannels(guild) {
+  async function loadGuildChannels(guild, { force = false } = {}) {
     const cacheSize = guild.channels?.cache?.size ?? 0;
-    if (!cacheSize && typeof guild.channels?.fetch === 'function') {
+    if ((force || !cacheSize) && typeof guild.channels?.fetch === 'function') {
       await guild.channels.fetch().catch(error => {
         console.warn(`Nie udało się pobrać kanałów serwera ${guild.name ?? guild.id}:`, error.message);
       });
@@ -185,10 +197,20 @@ export function createFeatureHandlers({
   async function persistStatisticsChannels(discovered) {
     const current = featureStore.snapshot().statisticsChannels ?? {};
     if (!statisticsSettingsChanged(current, discovered)) return discovered;
-    await featureStore.update(state => {
+    await persistQuietly('kanałów statystyk', state => {
       state.statisticsChannels = { ...state.statisticsChannels, ...discovered };
     });
     return discovered;
+  }
+
+  function botMember(guild) {
+    return guild.members?.me ?? null;
+  }
+
+  function missingPermission(channel, guild, permission) {
+    const me = botMember(guild);
+    if (!me || typeof channel?.permissionsFor !== 'function') return false;
+    return !channel.permissionsFor(me)?.has?.(permission);
   }
 
   function scheduleStatisticsRetry(guild, wait) {
@@ -204,39 +226,65 @@ export function createFeatureHandlers({
   }
 
   async function updateCounterChannel(guild, channel, kind, count) {
-    if (channel?.type !== ChannelType.GuildVoice) return;
+    if (!isVoiceCounterType(channel?.type)) return { status: 'missing', name: channel?.name ?? kind };
     const nextName = formatCounterChannelName(kind, count, channel.name);
+    if (missingPermission(channel, guild, PermissionFlagsBits.ManageChannels)) {
+      console.warn(`Brak ManageChannels na liczniku ${channel.name} (${channel.id}) na ${guild.name ?? guild.id}.`);
+      return { status: 'forbidden', name: channel.name, id: channel.id };
+    }
     try {
-      await renameGuard.rename(channel, nextName, () => refreshStatisticsChannels(guild));
+      const result = await renameGuard.rename(channel, nextName, () => refreshStatisticsChannels(guild));
+      return { ...result, name: channel.name, id: channel.id, nextName };
     } catch (error) {
-      console.warn(`Nie udało się zmienić nazwy licznika ${channel.name} (${channel.id}):`, error.message);
+      console.warn(`Nie udało się zmienić nazwy licznika ${channel.name} (${channel.id}), kod ${error.code ?? error.status ?? 'brak'}:`, error.message);
       scheduleStatisticsRetry(guild, retryAfterMs(error, renameGuard.remaining(channel.id) || 30_000));
+      return { status: 'error', name: channel.name, id: channel.id, error: error.message };
     }
   }
 
   async function updateStatisticsEmbed(guild, config) {
     const channel = await resolveChannel(guild, config.panelChannelId);
-    if (!channel?.isTextBased?.() || typeof channel.messages?.fetch !== 'function') return config;
+    if (!channel?.isTextBased?.() || typeof channel.messages?.fetch !== 'function') {
+      if (config.panelChannelId) console.warn(`Kanał panelu statystyk ${config.panelChannelId} nie jest dostępny na ${guild.name ?? guild.id}.`);
+      return { config, status: 'missing' };
+    }
+    if (missingPermission(channel, guild, PermissionFlagsBits.ViewChannel) || missingPermission(channel, guild, PermissionFlagsBits.SendMessages) || missingPermission(channel, guild, PermissionFlagsBits.EmbedLinks)) {
+      console.warn(`Brak ViewChannel/SendMessages/EmbedLinks na #${channel.name} (${channel.id}) na ${guild.name ?? guild.id}.`);
+      return { config, status: 'forbidden' };
+    }
     const embed = await statisticsEmbed(guild);
     let message = config.panelMessageId ? await channel.messages.fetch(config.panelMessageId).catch(() => null) : null;
     if (!message) {
-      const recent = await channel.messages.fetch({ limit: 50 }).catch(() => null);
+      const recent = await channel.messages.fetch({ limit: 50 }).catch(error => {
+        console.warn(`Nie udało się odczytać wiadomości #${channel.name} (${channel.id}): ${error.message}`);
+        return null;
+      });
       const botId = client?.user?.id;
       message = recent?.find?.(item => isStatisticsEmbedMessage(item, botId)) ?? null;
     }
+    let status = 'unchanged';
     try {
-      if (message) await message.edit({ embeds: [embed] });
-      else if (typeof channel.send === 'function') message = await channel.send({ embeds: [embed] });
+      if (message) {
+        await message.edit({ embeds: [embed] });
+        status = 'edited';
+      } else if (typeof channel.send === 'function') {
+        message = await channel.send({ embeds: [embed] });
+        status = 'posted';
+      }
     } catch (error) {
-      console.warn(`Nie udało się odświeżyć panelu statystyk na #${channel.name}:`, error.message);
-      return config;
+      console.warn(`Nie udało się odświeżyć panelu statystyk na #${channel.name} (${channel.id}), kod ${error.code ?? error.status ?? 'brak'}:`, error.message);
+      return { config, status: 'error' };
     }
     if (message?.id && (config.panelMessageId !== message.id || config.panelChannelId !== channel.id)) {
       const next = { ...config, panelChannelId: channel.id, panelMessageId: message.id };
       await persistStatisticsChannels(next);
-      return next;
+      return { config: next, status };
     }
-    return config;
+    return { config, status };
+  }
+
+  function describeChannel(channel, fallback) {
+    return channel ? `${channel.name} (${channel.id})` : fallback;
   }
 
   async function refreshStatisticsChannels(guild, { refreshMembers = false, counters = true, embed = true } = {}) {
@@ -244,24 +292,47 @@ export function createFeatureHandlers({
     if (refreshInFlight.has(guild.id)) return refreshInFlight.get(guild.id);
     const task = (async () => {
       try {
-        const statistics = await publishStatistics(guild, { refreshMembers });
+        await publishStatistics(guild, { refreshMembers });
+        const statistics = collectLiveServerStatistics(guild);
         if (!statistics) {
-          console.warn(`Liczniki serwera ${guild.name ?? guild.id} czekają na pełną listę członków (${guild.members?.cache?.size ?? 0}/${guild.memberCount ?? '?'}).`);
+          console.warn(`📊 Statystyki [${guild.name ?? guild.id}]: brak danych członków (${guild.members?.cache?.size ?? 0}/${guild.memberCount ?? '?'}).`);
           return null;
         }
-        await loadGuildChannels(guild);
-        const discovered = await persistStatisticsChannels(discoverStatisticsChannels(guild, featureStore.snapshot().statisticsChannels ?? {}));
-        if (counters) {
-          const counts = {
-            online: statistics.online,
-            members: statistics.members,
-            bots: statistics.bots,
-          };
-          await updateCounterChannel(guild, await resolveChannel(guild, discovered.onlineChannelId), 'online', counts.online);
-          await updateCounterChannel(guild, await resolveChannel(guild, discovered.membersChannelId), 'members', counts.members);
-          await updateCounterChannel(guild, await resolveChannel(guild, discovered.botsChannelId), 'bots', counts.bots);
+        if (!statistics.complete) {
+          console.warn(`📊 Statystyki [${guild.name ?? guild.id}]: niepełny cache członków ${statistics.cachedMembers}/${guild.memberCount ?? '?'}, aktualizuję z dostępnych danych.`);
         }
-        if (embed && discovered.panelChannelId) await updateStatisticsEmbed(guild, discovered);
+        await loadGuildChannels(guild);
+        let discovered = discoverStatisticsChannels(guild, featureStore.snapshot().statisticsChannels ?? {});
+        if (!discovered.onlineChannelId || !discovered.membersChannelId || !discovered.botsChannelId || !discovered.panelChannelId) {
+          await loadGuildChannels(guild, { force: true });
+          discovered = discoverStatisticsChannels(guild, featureStore.snapshot().statisticsChannels ?? {});
+        }
+        await persistStatisticsChannels(discovered);
+        const changed = [];
+        const skipped = [];
+        if (counters) {
+          const targets = [
+            ['online', discovered.onlineChannelId, statistics.online],
+            ['wszyscy', discovered.membersChannelId, statistics.members],
+            ['boty', discovered.botsChannelId, statistics.bots],
+          ];
+          for (const [kind, id, count] of targets) {
+            const channel = await resolveChannel(guild, id);
+            const result = await updateCounterChannel(guild, channel, kind === 'wszyscy' ? 'members' : kind === 'boty' ? 'bots' : 'online', count);
+            const label = `${kind}:${describeChannel(channel, 'brak')}:${result.status}`;
+            if (result.status === 'renamed') changed.push(label);
+            else skipped.push(label);
+          }
+        }
+        let panelStatus = 'pominięty';
+        if (embed && discovered.panelChannelId) {
+          const panel = await updateStatisticsEmbed(guild, discovered);
+          discovered = panel.config;
+          panelStatus = `${describeChannel(await resolveChannel(guild, discovered.panelChannelId), discovered.panelChannelId)}:${panel.status}`;
+        } else if (embed) {
+          panelStatus = 'nie znaleziono #statystyki';
+        }
+        console.log(`📊 Statystyki [${guild.name ?? guild.id}]: online=${statistics.online}, wszyscy=${statistics.members}, boty=${statistics.bots} | znalezione kanały: online=${discovered.onlineChannelId ?? 'brak'}, wszyscy=${discovered.membersChannelId ?? 'brak'}, boty=${discovered.botsChannelId ?? 'brak'}, panel=${discovered.panelChannelId ?? 'brak'} | zmienione: ${changed.join(', ') || 'brak'} | pominięte: ${skipped.join(', ') || 'brak'} | panel: ${panelStatus}`);
         return statistics;
       } catch (error) {
         console.warn(`Nie udało się odświeżyć statystyk serwera ${guild.name ?? guild.id}:`, error.message);
