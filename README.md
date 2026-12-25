@@ -227,7 +227,7 @@ Moduł **Translator kanałowy i głosowy** obsługuje 21 języków: polski, hole
 - `/tlumacz tekst: jezyk:` tłumaczy dowolny tekst i sam wykrywa język źródłowy. Opcja `zrodlo` pozwala wskazać język ręcznie.
 - `/tlumacz-kanal wlacz|wylacz|lista|mostek` zapisuje automatyczne tłumaczenie kanału albo dwukierunkowy mostek dwóch kanałów we wspólnej bazie PostgreSQL.
 - Reakcja z flagą języka tłumaczy wskazaną wiadomość, jeśli ta funkcja jest włączona.
-- `/tlumacz-glosowy dolacz|mow|kanal|zatrzymaj|status` dołącza do kanału głosowego i odczytuje tłumaczenia kolejką, bez nakładania wypowiedzi.
+- `/tlumacz-glosowy dolacz|mow|kanal|zatrzymaj|status` dołącza do kanału głosowego i odczytuje tłumaczenia kolejką, bez nakładania wypowiedzi. Bot potrzebuje na tym kanale uprawnień **Zobacz kanał**, **Połącz** i **Mów**. Połączenie głosowe korzysta z `@discordjs/voice` 0.19 i biblioteki DAVE `@snazzah/davey`.
 
 Tłumaczenie tekstu i synteza mowy działają bez płatnych kluczy. Opcjonalnie możesz ustawić `DEEPL_API_KEY` albo `OPENAI_API_KEY`. Rozpoznawanie mowy na żywo wymaga `OPENAI_API_KEY` albo `GROQ_API_KEY`; bez nich bot działa dalej i pokazuje polską informację. W Discord Developer Portal włącz **Message Content Intent**, aby bot widział treść wiadomości na kanałach z automatycznym tłumaczeniem.
 

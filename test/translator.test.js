@@ -1,12 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { ChannelType, PermissionFlagsBits } from 'discord.js';
 import { LANGUAGE_CHOICES, TRANSLATOR_LANGUAGES, languageByFlag, translatorGuild, translatorSnapshot } from '../src/translator-languages.js';
 import { translateText, sttConfigured, sttMissingNote } from '../src/translate.js';
 import { SpeechQueue } from '../src/translator-tts.js';
 import { translatorCommands, isTranslatorCommand, validateTranslatorPanelBody, saveTranslatorPanel, createTranslatorSystem } from '../src/translator.js';
+import {
+  attachVoiceDiagnostics,
+  describeVoiceConnectionState,
+  missingVoiceChannelPermissions,
+  voiceDependencyReport,
+  voiceJoinFailureMessage,
+  voicePermissionErrorMessage,
+} from '../src/translator-voice.js';
 import { FeatureStore } from '../src/feature-store.js';
 import { guildRegistrationCommands } from '../src/commands.js';
 
@@ -156,4 +167,69 @@ test('migracja tłumacza i panel zawierają sekcję po polsku', async () => {
   assert.match(html, /id="module-tlumacz"/);
   assert.match(html, /Tłumacz głosowy/);
   assert.match(html, /\/api\/translator/);
+});
+
+test('zależności głosu zawierają DAVE, szyfrowanie, Opus i FFmpeg', async () => {
+  const pkg = JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.match(pkg.dependencies['@discordjs/voice'], /\^0\.19\./);
+  assert.ok(pkg.dependencies['@snazzah/davey']);
+  const require = createRequire(import.meta.url);
+  const davey = require('@snazzah/davey');
+  assert.equal(typeof davey.DAVESession, 'function');
+  const report = voiceDependencyReport();
+  assert.match(report, /@discordjs\/voice: 0\.19\./);
+  assert.match(report, /@snazzah\/davey: /);
+  assert.doesNotMatch(report, /@snazzah\/davey: not found/);
+  assert.match(report, /opusscript: /);
+  assert.match(report, /aes-256-gcm: yes|libsodium-wrappers: /);
+  assert.match(report, /FFmpeg[\s\S]*libopus: yes/);
+});
+
+test('diagnostyka połączenia głosowego zapisuje kod zamknięcia bez sekretów', () => {
+  const connection = new EventEmitter();
+  const diagnostics = {};
+  attachVoiceDiagnostics(connection, { guildId: 'guild', channelId: 'voice', diagnostics });
+  connection.emit('stateChange', { status: 'connecting' }, { status: 'disconnected', reason: 0, closeCode: 4017 });
+  assert.deepEqual(describeVoiceConnectionState({ status: 'disconnected', reason: 0, closeCode: 4017 }), {
+    status: 'disconnected',
+    reason: 0,
+    closeCode: 4017,
+  });
+  assert.equal(diagnostics.closeCode, 4017);
+  assert.equal(diagnostics.status, 'disconnected');
+});
+
+test('brak uprawnień głosu i timeout dołączania dają polski komunikat', async () => {
+  const channel = {
+    type: ChannelType.GuildVoice,
+    permissionsFor: () => ({
+      has: flag => flag === PermissionFlagsBits.ViewChannel,
+    }),
+  };
+  assert.deepEqual(missingVoiceChannelPermissions(channel, { id: 'bot' }), ['Połącz', 'Mów']);
+  assert.match(voicePermissionErrorMessage(['Połącz', 'Mów']), /Połącz i Mów/);
+  const timeout = new Error('The operation was aborted');
+  timeout.name = 'AbortError';
+  timeout.code = 'ABORT_ERR';
+  assert.match(voiceJoinFailureMessage(timeout), /20 sekund/);
+  assert.match(voiceJoinFailureMessage(timeout, { closeCode: 4017 }), /DAVE/);
+
+  const replies = [];
+  const store = { snapshot: () => ({ translator: { guilds: {} } }), update: async () => {} };
+  const system = createTranslatorSystem({ client: {}, featureStore: store, cfg: { staffRoleId: '' } });
+  await system.command({
+    commandName: 'tlumacz-glosowy',
+    guildId: 'guild',
+    guild: {
+      id: 'guild',
+      members: { me: { id: 'bot' }, fetchMe: async () => ({ id: 'bot' }) },
+    },
+    user: { id: 'player' },
+    member: { voice: { channel } },
+    options: { getSubcommand: () => 'dolacz', getString: () => null },
+    reply: async payload => replies.push(payload),
+    deferred: false,
+    replied: false,
+  });
+  assert.match(replies[0].content, /Połącz i Mów/);
 });
