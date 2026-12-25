@@ -23,12 +23,15 @@ import { communityCommands } from './community.js';
 import { createServerBuilderSystem, serverBuilderCommands } from './server-builder.js';
 import { commandFailureMessage } from './guild-store.js';
 import { createTranslatorSystem, isTranslatorCommand } from './translator.js';
+import { createProtectedLogStore } from './protected-log-store.js';
+import { createProtectedLogSystem } from './protected-logs.js';
 const cfg = readConfig();
 const dataDirectory = process.env.STREFA_BOT_DATA_DIR?.trim() || path.join(process.cwd(), 'data');
 const store = new ApplicationStore(path.join(dataDirectory, 'applications.json'));
 await store.init();
 const featureStore = new FeatureStore(path.join(dataDirectory, 'features.json'));
 await featureStore.init();
+const protectedLogStore = await createProtectedLogStore({ dataDirectory });
 const applicationStores = createGuildApplicationStores({ primaryStore: store, primaryGuildId: cfg.guildId, dataDirectory });
 const client = new Client({ intents: [
   GatewayIntentBits.Guilds,
@@ -51,11 +54,12 @@ const featureHandlers = runtimes.features;
 const proSystem = createProSystem({ client, featureStore, cfg });
 const serverBuilder = createServerBuilderSystem({ client });
 const translatorSystem = createTranslatorSystem({ client, featureStore, cfg, reportFailure });
+const protectedLogs = createProtectedLogSystem({ client, featureStore, store: protectedLogStore, cfg });
 const levelSystem = runtimes.levels;
 const welcomeSystem = runtimes.welcome;
 const farewellSystem = runtimes.farewell;
 const communitySystem = runtimes.community;
-const panelServer = startPanelServer({ client, getApplications: () => store.list(), getGuildApplications: async id => { const apps = await applicationStores.get(id); await apps.refresh(); return apps.list(); }, featureStore });
+const panelServer = startPanelServer({ client, getApplications: () => store.list(), getGuildApplications: async id => { const apps = await applicationStores.get(id); await apps.refresh(); return apps.list(); }, featureStore, protectedLogStore });
 const shutdownTimers = new Set();
 let shutdownPromise;
 
@@ -252,6 +256,9 @@ client.on(Events.GuildMemberAdd, member => featureHandlers.memberChanged(member,
 client.on(Events.GuildMemberRemove, member => featureHandlers.memberChanged(member, false).catch(error => reportFailure('Błąd logu odejścia', error)));
 client.on(Events.MessageDelete, message => featureHandlers.messageDeleted(message));
 client.on(Events.MessageCreate, message => proSystem.message(message).catch(error => reportFailure('Nie udało się zapisać aktywności ticketu', error)));
+client.on(Events.MessageCreate, message => protectedLogs.messageCreated(message).catch(error => reportFailure('Błąd archiwizacji chronionego logu', error)));
+client.on(Events.MessageDelete, message => protectedLogs.messageDeleted(message).catch(error => reportFailure('Błąd ochrony usuniętego logu', error)));
+client.on(Events.MessageBulkDelete, messages => protectedLogs.messageBulkDeleted(messages).catch(error => reportFailure('Błąd ochrony zbiorczo usuniętych logów', error)));
 client.on(Events.ChannelCreate, channel => featureHandlers.channelChanged(channel, true));
 client.on(Events.ChannelDelete, channel => featureHandlers.channelChanged(channel, false));
 client.on(Events.AutoModerationActionExecution, action => featureHandlers.autoModerationAction(action));

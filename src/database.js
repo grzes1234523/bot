@@ -154,6 +154,12 @@ async function getPool() {
 
 export async function databaseEnabled() { return Boolean(await getPool()); }
 
+export async function queryDatabase(sql, params = []) {
+  const pool = await getPool();
+  if (!pool) return null;
+  return pool.query(sql, params);
+}
+
 export async function runMigrations() {
   const pool = await getPool();
   if (!pool) throw new Error('Ustaw DATABASE_URL przed uruchomieniem migracji.');

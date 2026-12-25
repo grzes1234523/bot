@@ -25,6 +25,7 @@ export const initialState = () => ({
   changelogPosts: {},
   levelCardBackgrounds: {},
   translator: { guilds: {} },
+  protectedLogs: { autoRestore: true, backupChannelId: null, dmAlertUserIds: null, nasWebhookUrl: null },
 });
 
 export class FeatureStore {
@@ -87,6 +88,7 @@ export class FeatureStore {
     state.levelCardBackgrounds = { ...(state.levelCardBackgrounds ?? {}) };
     state.translator = { guilds: {}, ...(state.translator ?? {}) };
     state.translator.guilds ??= {};
+    state.protectedLogs = { ...initial.protectedLogs, ...(state.protectedLogs ?? {}) };
     return state;
   }
 

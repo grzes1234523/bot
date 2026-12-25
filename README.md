@@ -29,7 +29,7 @@ Jeśli włączysz statystyki statusu członków, w Discord Developer Portal → 
 - **Auto kanały:** `/auto-kanaly-ustaw` ustawia kanał głosowy „dołącz, aby utworzyć pokój”, kategorię i szablon `{name}`. Puste pokoje utworzone przez bota są usuwane. Bot potrzebuje `Manage Channels` i `Move Members`.
 - **Moderacja:** `/moderacja-timeout`, `/moderacja-kick`, `/moderacja-ban`, `/moderacja-ostrzegaj`, `/moderacja-ostrzezenia` oraz `/moderacja-slowmode`. Krótkie komendy `/mute` i `/unmute` (Wyciszanie członków) oraz `/ban` i `/unban` (Banowanie członków) używają tych samych sprawdzeń i logów.
 - **Auto Mod:** `/auto-mod-fraza operacja:Dodaj|Usuń fraza:...` zarządza natywną regułą Discorda blokującą wskazane słowa. `/auto-mod-lista` pokazuje jej stan. Wymagane są uprawnienia do konfiguracji Auto Moderation.
-- **Logi:** `/logi-ustaw kanal:#kanał` wybiera kanał logów. Bot zapisuje działania moderacyjne, ticketów, weryfikacji, Auto Mod i zmiany kanałów; treści usuniętych wiadomości nie są kopiowane.
+- **Logi:** `/logi-ustaw kanal:#kanał` wybiera kanał logów. Bot zapisuje działania moderacyjne, ticketów, weryfikacji, Auto Mod i zmiany kanałów; treści usuniętych wiadomości z zwykłych kanałów nie są kopiowane. Chronione kanały logów są archiwizowane w PostgreSQL, a usunięty wpis wraca z oznaczeniem `♻️ Przywrócono usunięty log`.
 - **Moderowane kanały:** `/moderowane-kanaly` pokazuje slowmode i blokady pisania; slowmode ustawisz przez `/moderacja-slowmode`.
 - **Tickets:** `/tickets-panel` publikuje przycisk otwierający prywatny kanał. Zamknięcie archiwizuje kanał i zachowuje historię. Bot potrzebuje `Manage Channels`.
 - **Weryfikacja:** `/weryfikacja-panel rola:@rola` publikuje przycisk nadający wybraną rolę. Bot musi mieć `Manage Roles`, a rola musi znajdować się poniżej roli bota.
@@ -151,7 +151,7 @@ Bot wymaga uprawnienia Zarządzanie kanałami, a kanały ticketów muszą mieśc
 
 ## PostgreSQL i zachowanie danych
 
-Jeśli ustawisz `DATABASE_URL`, bot i osobny panel WWW używają wspólnej tabeli `strefa_documents`. Migracja `001_json_documents.sql` zachowuje istniejące dokumenty JSONB. Migracja `002_ticket_embed_relations.sql` tworzy dodatkowe tabele ticketów, uczestników, zdarzeń, ocen, logów i obiektów embedów, a bezpieczne zasilenie tych tabel odbywa się z zachowanych dokumentów. Dokumenty JSON pozostają źródłem konfiguracji i są synchronizowane transakcyjnie z relacyjnymi projekcjami. Migracje są oznaczane w `strefa_schema_migrations`; nie ma operacji resetu, `DROP`, `TRUNCATE` ani kasowania rekordów. Przy pierwszym uruchomieniu istniejący `applications.json` lub `features.json` może zainicjować pusty rekord. Bez `DATABASE_URL` bot zachowuje dotychczasowy atomowy zapis JSON.
+Jeśli ustawisz `DATABASE_URL`, bot i osobny panel WWW używają wspólnej tabeli `strefa_documents`. Migracja `001_json_documents.sql` zachowuje istniejące dokumenty JSONB. Migracja `002_ticket_embed_relations.sql` tworzy dodatkowe tabele ticketów, uczestników, zdarzeń, ocen, logów i obiektów embedów, a bezpieczne zasilenie tych tabel odbywa się z zachowanych dokumentów. Migracja `003_translator.sql` dodaje reguły tłumacza. Migracja `004_protected_logs.sql` tworzy archiwum chronionych logów (`protected_log_messages`) oraz niezmienny ślad usunięć (`log_deletion_events`). Dokumenty JSON pozostają źródłem konfiguracji i są synchronizowane transakcyjnie z relacyjnymi projekcjami. Migracje są oznaczane w `strefa_schema_migrations`; nie ma operacji resetu, `DROP`, `TRUNCATE` ani kasowania rekordów. Przy pierwszym uruchomieniu istniejący `applications.json` lub `features.json` może zainicjować pusty rekord. Bez `DATABASE_URL` bot zachowuje dotychczasowy atomowy zapis JSON, a archiwum logów trafia do `protected-logs.json`.
 
 Lokalnie można przetestować migrację, ustawiając w `.env` `DATABASE_URL` i uruchamiając:
 
@@ -219,6 +219,24 @@ Panel pokazuje liczniki i listę ostatnich podań bez odpowiedzi kandydatów; de
 ## Usuwanie wiadomości
 
 `/wyczysc liczba:50` usuwa ostatnie wiadomości na bieżącym kanale; opcjonalne `kanal` pozwala wybrać inny kanał tekstowy. Zakres to 1–100 wiadomości. Bot pomija wiadomości starsze niż 14 dni, pokazuje faktyczną liczbę usuniętych i zapisuje zbiorczy log moderacyjny. Użytkownik i bot muszą mieć na wybranym kanale uprawnienia Wyświetlanie kanału, Czytanie historii i Zarządzanie wiadomościami. Odpowiedź komendy jest prywatna. Komenda rejestruje się po uruchomieniu bota.
+
+## Ochrona logów, przywracanie i kopia zapasowa
+
+Kanały logów bota oraz kanał zapasowy są chronione przed cichym usuwaniem. Każda wiadomość na tych kanałach trafia do PostgreSQL (`protected_log_messages`) z treścią, embedami, załącznikami, autorem, serwerem, kanałem, ID wiadomości i czasem. Po `messageDelete` albo `messageDeleteBulk` bot:
+
+1. Pomija własne usunięcia techniczne.
+2. Sprawdza Audit Log (`MessageDelete` / `MessageBulkDelete`). Brak uprawnienia **Wyświetlanie dziennika zdarzeń** nie zatrzymuje bota; wtedy sprawca jest opisany jako `Nieznany / sam autor / brak uprawnień Audit Log`.
+3. Zapisuje incydent w `log_deletion_events`.
+4. Wysyła alert PV **wyłącznie** do ID z panelu albo z `LOG_ALERT_DM_USER_IDS` (domyślnie `972398414102953994`). Zamknięte PV są pomijane.
+5. Przywraca oryginalną treść, embedy i linki załączników z nagłówkiem `♻️ Przywrócono usunięty log`, a potem śledzi nowe ID, więc ponowne skasowanie znów uruchamia przywracanie. Limit przywróceń chroni przed pętlą spamu.
+6. Wysyła kopię logu i incydentu na kanał zapasowy. Domyślne ID to `1586162826152779826` (`zapasz_logi`); panel może ustawić inny kanał, a gdy domyślnego nie ma na serwerze, bot szuka nazwy `zapasz_logi`, `zapas_logi`, `zapasz-logi` albo `zapas-logi`. Kanał może być też na innym serwerze, na którym jest bot.
+
+Niezależna kopia na NAS:
+
+- `NAS_LOG_BACKUP_WEBHOOK_URL` (oraz opcjonalny `NAS_LOG_BACKUP_TOKEN` jako Bearer) dostaje asynchroniczny POST JSON. Timeout nie blokuje Discorda.
+- Panel `strefa-bot-panel` udostępnia `GET /api/logs/backup?since=...` (JSON albo NDJSON). Dostęp: sesja panelu albo nagłówek `Authorization: Bearer` z `NAS_LOG_BACKUP_TOKEN`. Dzięki temu skrypt na NAS może ściągać kopię bez przekierowania portów.
+
+W panelu, w module **Logi**, ustawisz przywracanie, ID kanału zapasowego, odbiorców PV, webhook NAS i zobaczysz ostatnie usunięcia.
 
 ## Tłumacz kanałowy i głosowy
 

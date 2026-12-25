@@ -55,6 +55,12 @@ services:
         sync: false
       - key: LOG_CHANNEL_ID
         sync: false
+      - key: LOG_ALERT_DM_USER_IDS
+        sync: false
+      - key: NAS_LOG_BACKUP_WEBHOOK_URL
+        sync: false
+      - key: NAS_LOG_BACKUP_TOKEN
+        sync: false
       - key: CHANGELOG_CHANNEL_ID
         value: "1570530877379977296"
       - key: CLIENT_SECRET
@@ -107,6 +113,12 @@ services:
       - key: STAFF_ROLE_ID
         sync: false
       - key: LOG_CHANNEL_ID
+        sync: false
+      - key: LOG_ALERT_DM_USER_IDS
+        sync: false
+      - key: NAS_LOG_BACKUP_WEBHOOK_URL
+        sync: false
+      - key: NAS_LOG_BACKUP_TOKEN
         sync: false
       - key: CLIENT_SECRET
         sync: false
