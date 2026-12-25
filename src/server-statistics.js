@@ -22,12 +22,12 @@ export function readServerStatistics(snapshot, guildId, now = Date.now()) {
 // Wspólna blokada dla panelu, komend i automatycznych liczników.
 export function createStatisticsMemberLoader({now=Date.now}={}) {
   const requests=new WeakMap();
-  return async function ensureMembers(guild) {
-    if(collectServerStatistics(guild,now()))return true;
+  return async function ensureMembers(guild, {refresh=false}={}) {
+    if(!refresh && collectServerStatistics(guild,now()))return true;
     let state=requests.get(guild);
     if(!state){state={nextAttempt:0,pending:null};requests.set(guild,state);}
     if(state.pending)return state.pending;
-    if(now()<state.nextAttempt)return false;
+    if(now()<state.nextAttempt)return Boolean(collectServerStatistics(guild,now()));
     state.nextAttempt=now()+35000;
     state.pending=(async()=>{
       try{

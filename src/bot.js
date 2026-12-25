@@ -120,14 +120,17 @@ client.once(Events.ClientReady, async ready => {
   levelTimer.unref?.();
   await levelSystem.tick();
   
-  const refreshStats = () => Promise.all([...client.guilds.cache.values()].map(server => featureHandlers.refreshStatisticsChannels(server)
+  const refreshStats = (options = {}) => Promise.all([...client.guilds.cache.values()].map(server => featureHandlers.refreshStatisticsChannels(server, options)
     .catch(error => reportFailure('Nie udało się odświeżyć liczników serwera', error))));
-  await refreshStats();
+  await refreshStats({ refreshMembers: true });
   const statisticsDataTimer = setInterval(() => Promise.all([...client.guilds.cache.values()].map(server => featureHandlers.publishStatistics(server)
     .catch(error => reportFailure('Nie udało się udostępnić statystyk panelowi', error)))), 30000);
   shutdownTimers.add(statisticsDataTimer);
   statisticsDataTimer.unref?.();
-  const statsTimer = setInterval(refreshStats, 5 * 60 * 1000);
+  const statsEmbedTimer = setInterval(() => { void refreshStats({ counters: false, embed: true }); }, 90_000);
+  shutdownTimers.add(statsEmbedTimer);
+  statsEmbedTimer.unref?.();
+  const statsTimer = setInterval(() => { void refreshStats({ refreshMembers: true, counters: true, embed: true }); }, 6 * 60 * 1000);
   shutdownTimers.add(statsTimer);
   statsTimer.unref?.();
   await proSystem.maintenance().catch(error => reportFailure('Nie udało się wznowić automatyzacji ticketów i publikacji', error));
@@ -155,7 +158,7 @@ function initializeGuild(guild) {
     await applicationStores.get(guild.id);
     const runtime = runtimes.get(guild.id);
     if (!runtime) return;
-    await runtime.features.refreshStatisticsChannels(guild).catch(error => reportFailure(`Początkowe statystyki serwera ${guild.name} (${guild.id})`, error));
+    await runtime.features.refreshStatisticsChannels(guild, { refreshMembers: true }).catch(error => reportFailure(`Początkowe statystyki serwera ${guild.name} (${guild.id})`, error));
     await runtime.recruitment.recoverUnsent(guild);
   })().finally(() => initializingGuilds.delete(guild.id));
   initializingGuilds.set(guild.id, task);
@@ -243,7 +246,14 @@ client.on(Events.ShardError, error => {
 });
 client.on(Events.ShardDisconnect, () => { void publishWorkerStatus(false, 'Połączenie z Discordem zostało przerwane.'); });
 client.on(Events.ShardReconnecting, () => { void publishWorkerStatus(false, 'Bot ponownie łączy się z Discordem.'); });
-client.on(Events.ShardResume, () => { void statusReporter.online(); void publishWorkerStatus(); });
+client.on(Events.ShardResume, () => {
+  void statusReporter.online();
+  void publishWorkerStatus();
+  for (const guild of client.guilds.cache.values()) {
+    void runtimes.get(guild.id)?.features.refreshStatisticsChannels(guild, { refreshMembers: true })
+      .catch(error => reportFailure(`Statystyki po wznowieniu połączenia ${guild.name} (${guild.id})`, error));
+  }
+});
 client.on(Events.VoiceStateUpdate, (oldState, newState) => featureHandlers.voiceState(oldState, newState));
 client.on(Events.VoiceStateUpdate, (oldState, newState) => levelSystem.voiceState(oldState, newState));
 client.on(Events.VoiceStateUpdate, (oldState, newState) => translatorSystem.voiceState(oldState, newState).catch(error => reportFailure('Błąd stanu tłumacza głosowego', error)));
@@ -254,6 +264,12 @@ client.on(Events.GuildMemberAdd, member => welcomeSystem.memberJoined(member).ca
 client.on(Events.GuildMemberRemove, member => farewellSystem.memberLeft(member).catch(error => reportFailure('Nie udało się wysłać pożegnania', error)));
 client.on(Events.GuildMemberAdd, member => featureHandlers.memberChanged(member, true).catch(error => reportFailure('Błąd logu dołączenia', error)));
 client.on(Events.GuildMemberRemove, member => featureHandlers.memberChanged(member, false).catch(error => reportFailure('Błąd logu odejścia', error)));
+client.on(Events.GuildMemberAdd, member => { if (member.guild) featureHandlers.queueStatisticsRefresh(member.guild); });
+client.on(Events.GuildMemberRemove, member => { if (member.guild) featureHandlers.queueStatisticsRefresh(member.guild); });
+client.on(Events.PresenceUpdate, (_previous, presence) => {
+  const guild = presence?.guild ?? client.guilds.cache.get(presence?.guildId);
+  if (guild) featureHandlers.queueStatisticsRefresh(guild);
+});
 client.on(Events.MessageDelete, message => featureHandlers.messageDeleted(message));
 client.on(Events.MessageCreate, message => proSystem.message(message).catch(error => reportFailure('Nie udało się zapisać aktywności ticketu', error)));
 client.on(Events.MessageCreate, message => protectedLogs.messageCreated(message).catch(error => reportFailure('Błąd archiwizacji chronionego logu', error)));
@@ -267,6 +283,7 @@ async function shutdown() {
   if (shutdownPromise) return shutdownPromise;
   shutdownPromise = (async () => {
     for (const timer of shutdownTimers) clearInterval(timer);
+    for (const guild of client.guilds.cache.values()) runtimes.get(guild.id)?.features.stopStatisticsUpdates?.();
     await withTimeout(() => Promise.all([...workerStatuses.values()].map(status => status.stop())), 4000, 'Przekroczono czas zapisu wyłączenia bota.')
       .catch(error => reportFailure('Nie udało się zapisać wyłączenia bota', error));
     await statusReporter.offline();

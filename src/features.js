@@ -17,6 +17,15 @@ import {
 import { logSettings } from './log-settings.js';
 import { clearMessages, clearMessagesCommand } from './clear-messages.js';
 import { collectServerStatistics, ensureStatisticsMembers } from './server-statistics.js';
+import {
+  STATISTICS_EVENT_DEBOUNCE_MS,
+  createChannelRenameGuard,
+  discoverStatisticsChannels,
+  formatCounterChannelName,
+  isStatisticsEmbedMessage,
+  retryAfterMs,
+  statisticsSettingsChanged,
+} from './statistics-channels.js';
 import { botInvite, hasAdminAccess, hasPrivilegedRole, isGuildOwner, privilegedRoles, withAdministratorInvite } from './guild-store.js';
 import { everyoneRoleId, memberOverwrite, roleOverwrite } from './permission-overwrites.js';
 const command = name => new SlashCommandBuilder().setName(name);
@@ -105,26 +114,34 @@ const AUTOMOD_RULE_NAME = 'Strefa Auto Mod — blokowane frazy';
 
 export function isFeatureCommand(name) { return featureNames.has(name); }
 
-export function createFeatureHandlers({ client, cfg, applicationStore, featureStore }) {
+export function createFeatureHandlers({
+  client, cfg, applicationStore, featureStore,
+  now = Date.now, setTimeoutFn = setTimeout, clearTimeoutFn = clearTimeout,
+} = {}) {
   const ephemeral = { flags: MessageFlags.Ephemeral };
   const automaticChannelIds = new Set(featureStore.snapshot().autoChannels.createdIds);
   const pendingVoiceLogs = new Map();
+  const renameGuard = createChannelRenameGuard({ now, setTimeoutFn, clearTimeoutFn });
+  const queuedRefreshes = new Map();
+  const refreshInFlight = new Map();
 
   async function statisticsEmbed(guild) {
     const complete = await ensureStatisticsMembers(guild);
     const humans = guild.members.cache.filter(member => !member.user.bot).size;
     const bots = guild.members.cache.filter(member => member.user.bot).size;
-    const channels = guild.channels.cache;
-    const textChannels = channels.filter(channel => [ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildForum, ChannelType.GuildMedia].includes(channel.type)).size;
-    const voiceChannels = channels.filter(channel => [ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(channel.type)).size;
-    const categories = channels.filter(channel => channel.type === ChannelType.GuildCategory).size;
-    const apps = applicationStore.list();
+    const channels = guild.channels?.cache;
+    const textChannels = channels?.filter(channel => [ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildForum, ChannelType.GuildMedia].includes(channel.type)).size ?? 0;
+    const voiceChannels = channels?.filter(channel => [ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(channel.type)).size ?? 0;
+    const categories = channels?.filter(channel => channel.type === ChannelType.GuildCategory).size ?? 0;
+    const apps = applicationStore?.list?.() ?? [];
     const counts = Object.fromEntries(['pending', 'accepted', 'rejected', 'closed'].map(status => [status, apps.filter(app => app.status === status).length]));
     const state = featureStore.snapshot();
-    const totalCoins = Object.values(state.economy).reduce((sum, account) => sum + (Number(account.balance) || 0) + (Number(account.bank) || 0), 0);
+    const economy = state.economy ?? {};
+    const totalCoins = Object.values(economy).reduce((sum, account) => sum + (Number(account.balance) || 0) + (Number(account.bank) || 0), 0);
+    const created = Number.isFinite(guild.createdTimestamp) ? Math.floor(guild.createdTimestamp / 1000) : Math.floor(now() / 1000);
     const embed = new EmbedBuilder()
       .setColor(0x8b5cf6)
-      .setTitle(`📊 Statystyki — ${guild.name}`)
+      .setTitle(`📊 Statystyki — ${guild.name ?? 'serwer'}`)
       .addFields(
         { name: '👥 Członkowie', value: String(guild.memberCount ?? humans + bots), inline: true },
         { name: '🧑 Użytkownicy', value: complete ? String(humans) : 'Wczytywanie…', inline: true },
@@ -133,49 +150,145 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
         { name: '🔊 Kanały głosowe', value: String(voiceChannels), inline: true },
         { name: '🗂️ Kategorie', value: String(categories), inline: true },
         { name: '📨 Podania', value: `${apps.length} razem\nOczekujące: ${counts.pending} · Zaakceptowane: ${counts.accepted} · Odrzucone: ${counts.rejected}`, inline: false },
-        { name: '🪙 Ekonomia', value: `${totalCoins.toLocaleString('pl-PL')} ${state.economyConfig.currencySymbol} w ${Object.keys(state.economy).length} portfelach`, inline: false },
-        { name: '📅 Utworzono', value: `<t:${Math.floor(guild.createdTimestamp / 1000)}:D>`, inline: true },
+        { name: '🪙 Ekonomia', value: `${totalCoins.toLocaleString('pl-PL')} ${state.economyConfig?.currencySymbol ?? 'StrefaCoins'} w ${Object.keys(economy).length} portfelach`, inline: false },
+        { name: '📅 Utworzono', value: `<t:${created}:D>`, inline: true },
       )
-      .setFooter({ text: 'Strefa Gry i Rozrywki • Panel odświeża się co 5 minut' })
+      .setFooter({ text: 'Strefa Gry i Rozrywki • Panel odświeża się automatycznie' })
       .setTimestamp();
-    const icon = guild.iconURL({ size: 256 });
+    const icon = guild.iconURL?.({ size: 256 });
     if (icon) embed.setThumbnail(icon);
     return embed;
   }
 
-  async function publishStatistics(guild) {
-    await ensureStatisticsMembers(guild);
+  async function publishStatistics(guild, { refreshMembers = false } = {}) {
+    await ensureStatisticsMembers(guild, { refresh: refreshMembers });
     const statistics = collectServerStatistics(guild);
     if (statistics) await featureStore.update(state => { state.serverStatistics = statistics; });
     return statistics;
   }
 
-  async function refreshStatisticsChannels(guild) {
-    const statistics = await publishStatistics(guild);
-    if (!statistics) return; // Zachowaj ostatnie liczniki do czasu pobrania pełnych danych.
-    const config = featureStore.snapshot().statisticsChannels;
-    if (config?.onlineChannelId || config?.membersChannelId || config?.botsChannelId) {
-      const members = guild.members.cache;
-      const bots = members.filter(member => member.user.bot).size;
-      const online = members.filter(member => member.presence && member.presence.status !== 'offline').size;
-      const names = [
-        [config.onlineChannelId, `🟢・online ${online}`],
-        [config.membersChannelId, `👥・wszyscy ${guild.memberCount}`],
-        [config.botsChannelId, `🤖・boty ${bots}`],
-      ];
-      for (const [id, name] of names) {
-        if (!id) continue;
-        const channel = guild.channels.cache.get(id) ?? await guild.channels.fetch(id).catch(() => null);
-        if (channel?.type === ChannelType.GuildVoice && channel.name !== name) await channel.setName(name, 'Odświeżenie liczników serwera');
-      }
+  async function loadGuildChannels(guild) {
+    const cacheSize = guild.channels?.cache?.size ?? 0;
+    if (!cacheSize && typeof guild.channels?.fetch === 'function') {
+      await guild.channels.fetch().catch(error => {
+        console.warn(`Nie udało się pobrać kanałów serwera ${guild.name ?? guild.id}:`, error.message);
+      });
     }
-    if (config?.panelChannelId && config?.panelMessageId) {
-      const channel = await guild.channels.fetch(config.panelChannelId).catch(() => null);
-      if (channel?.isTextBased() && channel.messages?.fetch) {
-        const message = await channel.messages.fetch(config.panelMessageId).catch(() => null);
-        if (message) await message.edit({ embeds: [await statisticsEmbed(guild)] });
-      }
+    return guild.channels?.cache ?? null;
+  }
+
+  async function resolveChannel(guild, id) {
+    if (!id) return null;
+    return guild.channels?.cache?.get?.(id) ?? await guild.channels?.fetch?.(id).catch(() => null) ?? null;
+  }
+
+  async function persistStatisticsChannels(discovered) {
+    const current = featureStore.snapshot().statisticsChannels ?? {};
+    if (!statisticsSettingsChanged(current, discovered)) return discovered;
+    await featureStore.update(state => {
+      state.statisticsChannels = { ...state.statisticsChannels, ...discovered };
+    });
+    return discovered;
+  }
+
+  function scheduleStatisticsRetry(guild, wait) {
+    if (!guild?.id || queuedRefreshes.has(`retry:${guild.id}`)) return;
+    const timer = setTimeoutFn(() => {
+      queuedRefreshes.delete(`retry:${guild.id}`);
+      void refreshStatisticsChannels(guild).catch(error => {
+        console.warn(`Ponowienie liczników serwera ${guild.name ?? guild.id} nie powiodło się:`, error.message);
+      });
+    }, Math.max(250, wait));
+    timer.unref?.();
+    queuedRefreshes.set(`retry:${guild.id}`, timer);
+  }
+
+  async function updateCounterChannel(guild, channel, kind, count) {
+    if (channel?.type !== ChannelType.GuildVoice) return;
+    const nextName = formatCounterChannelName(kind, count, channel.name);
+    try {
+      await renameGuard.rename(channel, nextName, () => refreshStatisticsChannels(guild));
+    } catch (error) {
+      console.warn(`Nie udało się zmienić nazwy licznika ${channel.name} (${channel.id}):`, error.message);
+      scheduleStatisticsRetry(guild, retryAfterMs(error, renameGuard.remaining(channel.id) || 30_000));
     }
+  }
+
+  async function updateStatisticsEmbed(guild, config) {
+    const channel = await resolveChannel(guild, config.panelChannelId);
+    if (!channel?.isTextBased?.() || typeof channel.messages?.fetch !== 'function') return config;
+    const embed = await statisticsEmbed(guild);
+    let message = config.panelMessageId ? await channel.messages.fetch(config.panelMessageId).catch(() => null) : null;
+    if (!message) {
+      const recent = await channel.messages.fetch({ limit: 50 }).catch(() => null);
+      const botId = client?.user?.id;
+      message = recent?.find?.(item => isStatisticsEmbedMessage(item, botId)) ?? null;
+    }
+    try {
+      if (message) await message.edit({ embeds: [embed] });
+      else if (typeof channel.send === 'function') message = await channel.send({ embeds: [embed] });
+    } catch (error) {
+      console.warn(`Nie udało się odświeżyć panelu statystyk na #${channel.name}:`, error.message);
+      return config;
+    }
+    if (message?.id && (config.panelMessageId !== message.id || config.panelChannelId !== channel.id)) {
+      const next = { ...config, panelChannelId: channel.id, panelMessageId: message.id };
+      await persistStatisticsChannels(next);
+      return next;
+    }
+    return config;
+  }
+
+  async function refreshStatisticsChannels(guild, { refreshMembers = false, counters = true, embed = true } = {}) {
+    if (!guild?.id) return null;
+    if (refreshInFlight.has(guild.id)) return refreshInFlight.get(guild.id);
+    const task = (async () => {
+      try {
+        const statistics = await publishStatistics(guild, { refreshMembers });
+        if (!statistics) {
+          console.warn(`Liczniki serwera ${guild.name ?? guild.id} czekają na pełną listę członków (${guild.members?.cache?.size ?? 0}/${guild.memberCount ?? '?'}).`);
+          return null;
+        }
+        await loadGuildChannels(guild);
+        const discovered = await persistStatisticsChannels(discoverStatisticsChannels(guild, featureStore.snapshot().statisticsChannels ?? {}));
+        if (counters) {
+          const counts = {
+            online: statistics.online,
+            members: statistics.members,
+            bots: statistics.bots,
+          };
+          await updateCounterChannel(guild, await resolveChannel(guild, discovered.onlineChannelId), 'online', counts.online);
+          await updateCounterChannel(guild, await resolveChannel(guild, discovered.membersChannelId), 'members', counts.members);
+          await updateCounterChannel(guild, await resolveChannel(guild, discovered.botsChannelId), 'bots', counts.bots);
+        }
+        if (embed && discovered.panelChannelId) await updateStatisticsEmbed(guild, discovered);
+        return statistics;
+      } catch (error) {
+        console.warn(`Nie udało się odświeżyć statystyk serwera ${guild.name ?? guild.id}:`, error.message);
+        return null;
+      }
+    })().finally(() => refreshInFlight.delete(guild.id));
+    refreshInFlight.set(guild.id, task);
+    return task;
+  }
+
+  function queueStatisticsRefresh(guild, delay = STATISTICS_EVENT_DEBOUNCE_MS) {
+    if (!guild?.id) return;
+    if (queuedRefreshes.has(guild.id)) return;
+    const timer = setTimeoutFn(() => {
+      queuedRefreshes.delete(guild.id);
+      void refreshStatisticsChannels(guild).catch(error => {
+        console.warn(`Opóźnione odświeżenie statystyk ${guild.name ?? guild.id} nie powiodło się:`, error.message);
+      });
+    }, delay);
+    timer.unref?.();
+    queuedRefreshes.set(guild.id, timer);
+  }
+
+  function stopStatisticsUpdates() {
+    renameGuard.stop();
+    for (const timer of queuedRefreshes.values()) clearTimeoutFn(timer);
+    queuedRefreshes.clear();
   }
 
   function manager(interaction) {
@@ -438,7 +551,8 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
       }
       await defer(interaction);
       const guild = interaction.guild;
-      let settings = featureStore.snapshot().statisticsChannels;
+      await loadGuildChannels(guild);
+      let settings = discoverStatisticsChannels(guild, featureStore.snapshot().statisticsChannels ?? {});
       let category = settings.categoryId ? await guild.channels.fetch(settings.categoryId).catch(() => null) : null;
       if (category?.type !== ChannelType.GuildCategory) category = null;
       if (!category) category = await guild.channels.create({ name: '📊 STATYSTYKI', type: ChannelType.GuildCategory });
@@ -452,10 +566,16 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
       const online = await ensureVoice(settings.onlineChannelId, '🟢・online 0');
       const members = await ensureVoice(settings.membersChannelId, '👥・wszyscy 0');
       const bots = await ensureVoice(settings.botsChannelId, '🤖・boty 0');
-      settings = { categoryId: category.id, onlineChannelId: online.id, membersChannelId: members.id, botsChannelId: bots.id };
-      await featureStore.update(state => { state.statisticsChannels = settings; });
-      await refreshStatisticsChannels(guild);
-      return interaction.editReply(`✅ Liczniki zostały utworzone w kategorii **${category.name}** i będą odświeżane co 5 minut.`);
+      settings = {
+        ...settings,
+        categoryId: category.id,
+        onlineChannelId: online.id,
+        membersChannelId: members.id,
+        botsChannelId: bots.id,
+      };
+      await featureStore.update(state => { state.statisticsChannels = { ...state.statisticsChannels, ...settings }; });
+      await refreshStatisticsChannels(guild, { refreshMembers: true });
+      return interaction.editReply(`✅ Liczniki zostały utworzone w kategorii **${category.name}** i będą odświeżane automatycznie.`);
     }
     if (name === 'statystyki-panel') {
       if (!interaction.guild) return reply(interaction, 'Ta komenda działa tylko na serwerze Discord.');
@@ -473,7 +593,7 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
         state.statisticsChannels.panelChannelId = channel.id;
         state.statisticsChannels.panelMessageId = message.id;
       });
-      return interaction.editReply(`✅ Panel statystyk opublikowany na ${channel} i będzie odświeżany co 5 minut.`);
+      return interaction.editReply(`✅ Panel statystyk opublikowany na ${channel} i będzie odświeżany automatycznie.`);
     }
     if (name === 'statystyki') {
       const guild = interaction.guild;
@@ -753,5 +873,5 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
     if (!member.guild || member.user.bot) return;
     await log(member.guild, joined ? '👋 Użytkownik dołączył' : '🚪 Użytkownik opuścił serwer', `Użytkownik: ${member.user.tag || member.user.username} (${member.id})`, 0x5865f2, 'members');
   }
-  return { command, button, voiceState, messageDeleted, channelChanged, autoModerationAction, refreshStatisticsChannels, publishStatistics, memberChanged };
+  return { command, button, voiceState, messageDeleted, channelChanged, autoModerationAction, refreshStatisticsChannels, publishStatistics, queueStatisticsRefresh, stopStatisticsUpdates, memberChanged };
 }

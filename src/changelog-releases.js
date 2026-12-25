@@ -1,6 +1,19 @@
 /** Jedno źródło wpisów o zmianach bota i strony. Daty pochodzą z historii gita. */
 export const changelogReleases = [
   {
+    id: '2026.12.25-statystyki',
+    version: '2026.12.25-statystyki',
+    date: '2026-12-25',
+    zmienione: [
+      'Kanały statystyk online, wszyscy i boty oraz panel #statystyki odświeżają się automatycznie, także gdy bot rozpoznaje je po nazwie z emoji i kropką.',
+      'Liczniki głosowe zmieniają nazwę tylko przy nowej liczbie i respektują limit Discorda, a panel tekstowy edytuje istniejącą wiadomość zamiast wysyłać kolejne.',
+    ],
+    dodane: [
+      'Bot sam znajduje kanały 🟢 · online, 👥 · wszyscy, 🤖 · boty i 📊 · statystyki, nawet gdy ich ID nie było zapisane po /rozbuduj-serwer.',
+    ],
+    usuniete: [],
+  },
+  {
     id: '2026.12.25-ochrona-logow',
     version: '2026.12.25-ochrona-logow',
     date: '2026-12-25',
