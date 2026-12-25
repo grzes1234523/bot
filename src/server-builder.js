@@ -1,7 +1,7 @@
 import { ChannelType, MessageFlags, PermissionFlagsBits as P, SlashCommandBuilder } from 'discord.js';
 import { serverPresets, presetChoices } from './server-presets.js';
 import { memberOverwrite, roleOverwrite } from './permission-overwrites.js';
-import { isGuildOwner, withAdministratorInvite } from './guild-store.js';
+import { hasPrivilegedRole, isGuildOwner, withAdministratorInvite } from './guild-store.js';
 
 const fullCommand=name=>new SlashCommandBuilder().setName(name).setDescription('Dodaje brakujące kanały, kategorie i role całego serwera. NICZEGO NIE USUWA.').setDMPermission(false).addStringOption(o=>o.setName('wariant').setDescription(`Wybierz układ 1-${presetChoices.length}; domyślnie 3. Rozbudowana społeczność`).addChoices(...presetChoices));
 export const serverBuilderCommands=[
@@ -45,7 +45,7 @@ export function createServerBuilderSystem({client}) {
     const full=['rozbuduj-serwer','przebuduj-serwer','serwer-przebuduj'].includes(i.commandName);
     const needed=i.commandName==='rola-dodaj'?P.ManageRoles:P.ManageChannels;
     if(full){await i.guild.fetch();if(i.user.id!==i.guild.ownerId)return reply('Rozbudowę całego serwera może uruchomić właściciel.');}
-    else if(!isGuildOwner(i)&&!i.memberPermissions?.has(needed))return reply('Nie masz uprawnień do tworzenia tego elementu.');
+    else if(!isGuildOwner(i)&&!hasPrivilegedRole(i)&&!i.memberPermissions?.has(needed))return reply('Nie masz uprawnień do tworzenia tego elementu.');
     if(busy.has(i.guildId))return reply('Na tym serwerze trwa już dodawanie. Poczekaj na zakończenie.');
     busy.add(i.guildId);
     let addedCategories=0,addedChannels=0,addedRoles=0,reused=0;

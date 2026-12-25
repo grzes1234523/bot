@@ -4,7 +4,7 @@ import {
   TextInputBuilder, TextInputStyle,
 } from 'discord.js';
 import { everyoneRoleId, memberOverwrite, roleOverwrite } from './permission-overwrites.js';
-import { isGuildOwner, withAdministratorInvite } from './guild-store.js';
+import { hasAdminAccess, hasPrivilegedRole, privilegedRoles, withAdministratorInvite } from './guild-store.js';
 
 const TICKET_BUTTON = 'strefa:ticket-pro:';
 const purple = 0x8b5cf6;
@@ -291,8 +291,8 @@ export function createProSystem({ client, featureStore, cfg }) {
   const manager = interaction => {
     const settings = featureStore.snapshot().tickets.guildSettings?.[interaction.guildId] ?? {};
     const roles = interaction.member?.roles?.cache;
-    return isGuildOwner(interaction) || Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) || interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) ||
-      (cfg.staffRoleId && roles?.has?.(cfg.staffRoleId)) || (settings.supportRoleId && roles?.has?.(settings.supportRoleId)) ||
+    return hasAdminAccess(interaction, { staffRoleId: cfg.staffRoleId }) || Boolean(
+      (settings.supportRoleId && roles?.has?.(settings.supportRoleId)) ||
       (settings.adminRoleIds ?? []).some(id => roles?.has?.(id)));
   };
   const canHandleTicket = (interaction, ticket) => manager(interaction) || Boolean(ticket.supportRoleId && interaction.member?.roles?.cache?.has?.(ticket.supportRoleId));
@@ -487,7 +487,7 @@ export function createProSystem({ client, featureStore, cfg }) {
         return respond(interaction, categories.length ? categories.slice(0,25).map(item => `**${item.emoji ?? '🎫'} ${item.name}** (${item.id}) · pytania: ${(item.questions ?? []).map(question => question.label).join(' / ')}`).join('\n') : 'Nie skonfigurowano kategorii. Dodaj ją poleceniem `/ticket-admin kategoria`.');
       }
       if (sub === 'administrator') {
-        if (!isGuildOwner(interaction) && !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return respond(interaction, 'Tylko administrator serwera może zmieniać role administrujące ticketami.');
+        if (!hasAdminAccess(interaction)) return respond(interaction, 'Tylko administrator serwera może zmieniać role administrujące ticketami.');
         const role = interaction.options.getRole('rola', true);
         const add = interaction.options.getBoolean('dodaj', true);
         await featureStore.update(state => {
@@ -624,7 +624,7 @@ export function createProSystem({ client, featureStore, cfg }) {
         if (!manager(interaction)) return respond(interaction, 'Tylko obsługa serwera może przekazać ticket.');
         const newOwner = interaction.options.getUser('opiekun', true);
         const member = await interaction.guild.members.fetch(newOwner.id).catch(() => null);
-        const isStaff = Boolean(member && (member.permissions.has(PermissionFlagsBits.ManageGuild) || member.permissions.has(PermissionFlagsBits.Administrator) || (cfg.staffRoleId && member.roles.cache.has(cfg.staffRoleId))));
+        const isStaff = Boolean(member && (member.permissions.has(PermissionFlagsBits.ManageGuild) || member.permissions.has(PermissionFlagsBits.Administrator) || (cfg.staffRoleId && member.roles.cache.has(cfg.staffRoleId)) || hasPrivilegedRole(member)));
         if (!member || newOwner.bot || (ticket.supportRoleId && !isStaff && !member.roles.cache.has(ticket.supportRoleId))) return respond(interaction, 'Nowy opiekun musi być członkiem obsługi ticketów.');
         const updated = { ...ticket, claimedBy: newOwner.id, claimedName: newOwner.tag, claimedAt: new Date().toISOString(), events: [...(ticket.events ?? []), { type: 'transferred', by: interaction.user.id, to: newOwner.id, at: new Date().toISOString() }] };
         await featureStore.update(state => { state.tickets.items = state.tickets.items.map(item => item.id === ticket.id ? updated : item); });
@@ -1113,6 +1113,9 @@ export function createProSystem({ client, featureStore, cfg }) {
           memberOverwrite(client.user.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.AttachFiles] }),
         ];
         if (role) overwrites.push(roleOverwrite(role.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] }));
+        for (const privileged of privilegedRoles(interaction.guild)) {
+          if (privileged.id !== role?.id) overwrites.push(roleOverwrite(privileged.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] }));
+        }
         const channel = await interaction.guild.channels.create({ name: `ticket-${ticketId}`, type: ChannelType.GuildText, parent: category?.categoryId || panel.categoryId || snapshot.tickets.guildSettings?.[interaction.guildId]?.categoryId || undefined, permissionOverwrites: overwrites, reason: `Ticket ${ticketId} od ${interaction.user.tag}` });
         const now = new Date().toISOString();
         const ticket = { id: ticketId, guildId: interaction.guildId, channelId: channel.id, ownerId: interaction.user.id, ownerName: interaction.user.tag, subject, details, expectation, formAnswers: answers, categoryId: category?.id ?? null, categoryName: category?.name ?? null, status: 'open', supportRoleId: role?.id ?? null, panelMessageId: panelId, createdAt: now, lastActivityAt: now, events: [{ type: 'created', by: interaction.user.id, at: now }] };

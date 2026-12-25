@@ -1,5 +1,6 @@
 import { ChannelType, EmbedBuilder, PermissionFlagsBits } from 'discord.js';
 import { everyoneRoleId, loadGuildRoles, memberOverwrite, roleIsOnGuild, roleOverwrite } from './permission-overwrites.js';
+import { privilegedRoles } from './guild-store.js';
 
 const CHANNEL_NAME = 'status-bota';
 const REPORT_TIMEOUT_MS = 3000;
@@ -112,6 +113,11 @@ export class BotStatusReporter {
           if (staffRoleId && staffRoleId !== everyoneId && (!known || roleIsOnGuild(guild, staffRoleId, roles))) {
             overwrites.push(roleOverwrite(staffRoleId, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] }));
           }
+          for (const role of privilegedRoles(roles ?? guild)) {
+            if (role.id !== everyoneId && role.id !== staffRoleId) {
+              overwrites.push(roleOverwrite(role.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] }));
+            }
+          }
           channel = await guild.channels.create({
             name: CHANNEL_NAME, type: ChannelType.GuildText,
             topic: 'Stan StrefaBota i wykryte problemy. Kanał administracyjny.',
@@ -132,7 +138,7 @@ export class BotStatusReporter {
     const overwrites = channel.permissionOverwrites?.cache;
     const everyone = overwrites?.get(everyoneRoleId(guild));
     if (!everyone?.deny.has(PermissionFlagsBits.ViewChannel) || everyone.allow.has(PermissionFlagsBits.ViewChannel)) return false;
-    const allowed = new Set([this.#client.user?.id, this.#cfg.staffRoleId]);
+    const allowed = new Set([this.#client.user?.id, this.#cfg.staffRoleId, ...privilegedRoles(guild).map(role => role.id)]);
     return [...overwrites.values()].every(overwrite => !overwrite.allow.has(PermissionFlagsBits.ViewChannel) || allowed.has(overwrite.id));
   }
 

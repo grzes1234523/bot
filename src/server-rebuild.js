@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, MessageFlags, ModalBuilder, PermissionFlagsBits as P, SlashCommandBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 import { serverLayout, layoutCount, applyLayoutSettings } from './server-layout.js';
-import { guildStore } from './guild-store.js';
+import { guildStore, isPrivilegedRole } from './guild-store.js';
 import { memberOverwrite, roleOverwrite } from './permission-overwrites.js';
 
 export const rebuildCommands = [new SlashCommandBuilder().setName('serwer-przebuduj').setDescription('Przebudowa kanałów; potwierdzenie USUN ID_SERWERA uruchamia ją od razu.').setDMPermission(false)
@@ -36,7 +36,7 @@ export function createServerRebuildSystem({client,featureStore,cfg,now=Date.now}
     if(channels.filter(c=>c?.type===ChannelType.GuildCategory).size+serverLayout.length>50) throw new Error('Brak miejsca na 10 nowych kategorii (limit 50). Zwolnij miejsce przed przebudową.');
     for(const channel of channels.values())if(channel&&!channel.permissionsFor(bot)?.has(P.ManageChannels)) throw new Error(`Bot nie może zarządzać kanałem ${channel.name}. Niczego nie usunięto.`);
     const roles=await guild.roles.fetch();
-    const staff=roles.filter(role=>role.id!==guild.id&&!role.managed&&role.permissions.any([P.Administrator,P.ManageGuild,P.ModerateMembers])).map(role=>role.id);
+    const staff=roles.filter(role=>role.id!==guild.id&&!role.managed&&(role.permissions.any([P.Administrator,P.ManageGuild,P.ModerateMembers])||isPrivilegedRole(role))).map(role=>role.id);
     return {channels,staff};
   }
   function overwrites(guild,staff,{private:isPrivate=false,readOnly=false,counter=false,type}={}) {

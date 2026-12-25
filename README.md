@@ -34,7 +34,7 @@ Jeśli włączysz statystyki statusu członków, w Discord Developer Portal → 
 - **Tickets:** `/tickets-panel` publikuje przycisk otwierający prywatny kanał. Zamknięcie archiwizuje kanał i zachowuje historię. Bot potrzebuje `Manage Channels`.
 - **Weryfikacja:** `/weryfikacja-panel rola:@rola` publikuje przycisk nadający wybraną rolę. Bot musi mieć `Manage Roles`, a rola musi znajdować się poniżej roli bota.
 
-Komendy administracyjne odpowiadają tylko osobom z `Manage Server`/`Administrator` lub skonfigurowaną rolą `STAFF_ROLE_ID`. Rola dla kandydatów po akceptacji (`ACCEPTED_ROLE_ID`) pozostaje oddzielna od roli przyznawanej podczas weryfikacji.
+Komendy administracyjne odpowiadają osobom z `Manage Server`/`Administrator`, skonfigurowaną rolą `STAFF_ROLE_ID` albo rolą `WS_Właściciel`. Rola `WS_Właściciel` działa na każdym serwerze, także gdy nie ma bitu Discord Administrator. Rola dla kandydatów po akceptacji (`ACCEPTED_ROLE_ID`) pozostaje oddzielna od roli przyznawanej podczas weryfikacji.
 
 Salda, ostrzeżenia i konfiguracja modułów zapisują się w `features.json` obok bazy podań. Zmienna `STREFA_BOT_DATA_DIR` pozwala wskazać lokalny katalog danych; na Windows warto użyć lokalnego folderu poza OneDrive, aby uniknąć blokad synchronizacji.
 

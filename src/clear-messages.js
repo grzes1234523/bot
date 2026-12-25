@@ -1,5 +1,5 @@
 import { ChannelType, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
-import { isGuildOwner, isMissingBotPermissions, withAdministratorInvite } from './guild-store.js';
+import { hasPrivilegedRole, isGuildOwner, isMissingBotPermissions, withAdministratorInvite } from './guild-store.js';
 
 export const clearMessagesCommand = new SlashCommandBuilder()
   .setName('wyczysc')
@@ -18,7 +18,7 @@ export async function clearMessages(interaction, { guildId, log = async () => {}
   const channel = interaction.options.getChannel('kanal') ?? interaction.channel;
   if (!channel || channel.guildId !== interaction.guildId || !channel.messages?.fetch || !channel.bulkDelete) return respond('Wybierz kanał tekstowy na tym serwerze.');
   const required = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageMessages];
-  if (!isGuildOwner(interaction) && !channel.permissionsFor(interaction.member)?.has(required)) return respond('Potrzebujesz uprawnień: Wyświetlanie kanału, Czytanie historii i Zarządzanie wiadomościami na wybranym kanale.');
+  if (!isGuildOwner(interaction) && !hasPrivilegedRole(interaction) && !channel.permissionsFor(interaction.member)?.has(required)) return respond('Potrzebujesz uprawnień: Wyświetlanie kanału, Czytanie historii i Zarządzanie wiadomościami na wybranym kanale.');
   const bot = interaction.guild.members.me ?? await interaction.guild.members.fetchMe();
   if (!channel.permissionsFor(bot)?.has(required)) return respond(withAdministratorInvite('Bot potrzebuje uprawnień: Wyświetlanie kanału, Czytanie historii i Zarządzanie wiadomościami na wybranym kanale.', interaction));
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });

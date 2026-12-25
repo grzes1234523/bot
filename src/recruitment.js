@@ -6,21 +6,14 @@ import { KeyedLock } from './lock.js';
 import { FormSessions } from './form-sessions.js';
 import { QUESTION_STAGES, validateStepAnswers } from './questions.js';
 import { labels, panelEmbed, panelButtons, reviewEmbeds, reviewButtons, applicationModal, decisionModal, nextStepButtons, confirmDeleteButtons } from './embeds.js';
-import { isGuildOwner, withAdministratorInvite } from './guild-store.js';
+import { hasAdminAccess, withAdministratorInvite } from './guild-store.js';
 
 export function createRecruitmentHandlers({ client, cfg, store, featureStore, reportFailure }) {
 const locks = new KeyedLock(), formSessions = new FormSessions(), deleteConfirmations = new Map();
 const errorMessage = 'Nie udało się wykonać operacji. Spróbuj ponownie lub skontaktuj się z administracją.';
 const appId = value => String(value ?? '').trim().toUpperCase();
 function staffAllowed(interaction) {
-  if (isGuildOwner(interaction)) return true;
-  if (interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
-      interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return true;
-  if (!cfg.staffRoleId) return false;
-  const roles = interaction.member?.roles;
-  return Boolean(roles?.cache?.has?.(cfg.staffRoleId) ||
-    (Array.isArray(roles) && roles.includes(cfg.staffRoleId)) ||
-    roles?.includes?.(cfg.staffRoleId));
+  return hasAdminAccess(interaction, { staffRoleId: cfg.staffRoleId });
 }
 
 async function privateAck(interaction) {
@@ -219,8 +212,7 @@ async function submit(interaction, answers, expanded = true) {
 }
 
 function cleanupAllowed(interaction) {
-  return isGuildOwner(interaction) || Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
-    interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild));
+  return hasAdminAccess(interaction);
 }
 
 async function prepareDelete(interaction) {
@@ -307,7 +299,7 @@ async function confirmDelete(interaction, action, token) {
 async function handleCommand(interaction) {
   const name = interaction.commandName;
   if (name === 'rekrutacja-ustaw') {
-    if (!isGuildOwner(interaction) && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return privateReply(interaction, 'Wymagane uprawnienie Zarządzanie serwerem.');
+    if (!hasAdminAccess(interaction)) return privateReply(interaction, 'Wymagane uprawnienie Zarządzanie serwerem.');
     await privateAck(interaction);
     const channel = interaction.options.getChannel('kanal', true), role = interaction.options.getRole('rola', true);
     const staff = interaction.options.getRole('obsluga'), logs = interaction.options.getChannel('logi');

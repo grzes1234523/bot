@@ -2,10 +2,9 @@ import {
   ChannelType,
   EmbedBuilder,
   MessageFlags,
-  PermissionFlagsBits,
   SlashCommandBuilder,
 } from 'discord.js';
-import { isGuildOwner } from './guild-store.js';
+import { hasAdminAccess } from './guild-store.js';
 import {
   LANGUAGE_CHOICES,
   isSupportedLanguage,
@@ -74,11 +73,7 @@ const translatorNames = new Set(translatorCommands.map(command => command.name))
 export function isTranslatorCommand(name) { return translatorNames.has(name); }
 
 function manager(interaction, staffRoleId) {
-  return isGuildOwner(interaction) || Boolean(
-    interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
-    interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) ||
-    (staffRoleId && interaction.member?.roles?.cache?.has?.(staffRoleId)),
-  );
+  return hasAdminAccess(interaction, { staffRoleId });
 }
 
 function translationEmbed({ original, translated, target, detected, author }) {

@@ -17,7 +17,7 @@ import {
 import { logSettings } from './log-settings.js';
 import { clearMessages, clearMessagesCommand } from './clear-messages.js';
 import { collectServerStatistics, ensureStatisticsMembers } from './server-statistics.js';
-import { botInvite, isGuildOwner, withAdministratorInvite } from './guild-store.js';
+import { botInvite, hasAdminAccess, hasPrivilegedRole, isGuildOwner, privilegedRoles, withAdministratorInvite } from './guild-store.js';
 import { everyoneRoleId, memberOverwrite, roleOverwrite } from './permission-overwrites.js';
 const command = name => new SlashCommandBuilder().setName(name);
 const adminCommand = name => command(name).setDMPermission(false);
@@ -179,9 +179,7 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
   }
 
   function manager(interaction) {
-    return isGuildOwner(interaction) || Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
-      interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) ||
-      (cfg.staffRoleId && interaction.member?.roles?.cache?.has?.(cfg.staffRoleId)));
+    return hasAdminAccess(interaction, { staffRoleId: cfg.staffRoleId });
   }
 
   async function reply(interaction, content, options = {}) {
@@ -435,7 +433,7 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
     if (name.startsWith('ekonomia-')) return economyCommand(interaction, name);
     if (name === 'statystyki-kanaly') {
       if (!interaction.guild) return reply(interaction, 'Ta komenda działa tylko na serwerze Discord.');
-      if (!isGuildOwner(interaction) && (!manager(interaction) || !interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels))) {
+      if (!isGuildOwner(interaction) && !hasPrivilegedRole(interaction) && (!manager(interaction) || !interaction.memberPermissions?.has(PermissionFlagsBits.ManageChannels))) {
         return reply(interaction, '⛔ Potrzebujesz uprawnienia Zarządzanie kanałami oraz Zarządzanie serwerem.');
       }
       await defer(interaction);
@@ -650,6 +648,9 @@ export function createFeatureHandlers({ client, cfg, applicationStore, featureSt
         memberOverwrite(botId, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels] }),
       ];
       if (supportRole) overwrites.push(roleOverwrite(supportRole.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] }));
+      for (const role of privilegedRoles(interaction.guild)) {
+        if (role.id !== supportRole?.id) overwrites.push(roleOverwrite(role.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] }));
+      }
       const channel = await interaction.guild.channels.create({
         name: `ticket-${interaction.user.username.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 18) || 'user'}-${interaction.user.id.slice(-4)}`,
         type: ChannelType.GuildText,
