@@ -1,6 +1,19 @@
 /** Jedno źródło wpisów o zmianach bota i strony. Daty pochodzą z historii gita. */
 export const changelogReleases = [
   {
+    id: '2026.12.26-weryfikacja',
+    version: '2026.12.26-weryfikacja',
+    date: '2026-12-26',
+    zmienione: [
+      'Przycisk weryfikacji od razu potwierdza kliknięcie, nadaje rolę i zdejmuje rolę niezweryfikowanego, także na wcześniej opublikowanych panelach.',
+      'Gdy zapisana rola weryfikacji jest pusta albo nieaktualna, bot znajduje rolę po nazwie i zapisuje czytelny log z przyczyną niepowodzenia.',
+    ],
+    dodane: [
+      'Nowi członkowie dostają rolę niezweryfikowanego, jeśli taka rola jest na serwerze, a logi Render pokazują kliknięcie, nadanie roli albo dokładny kod błędu.',
+    ],
+    usuniete: [],
+  },
+  {
     id: '2026.12.25-statystyki-live',
     version: '2026.12.25-statystyki-live',
     date: '2026-12-25',
