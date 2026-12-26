@@ -30,6 +30,7 @@ import {
 } from './statistics-channels.js';
 import { botInvite, hasAdminAccess, hasPrivilegedRole, isGuildOwner, privilegedRoles, withAdministratorInvite } from './guild-store.js';
 import { everyoneRoleId, memberOverwrite, roleOverwrite } from './permission-overwrites.js';
+import { VERIFY_CUSTOM_ID, assignUnverifiedOnJoin, botCanAssignRole, handleVerificationButton, isVerificationButton, verificationLog } from './verification.js';
 const command = name => new SlashCommandBuilder().setName(name);
 const adminCommand = name => command(name).setDMPermission(false);
 const moderationCommand = name => command(name).setDMPermission(false);
@@ -791,19 +792,23 @@ export function createFeatureHandlers({
     }
     if (name === 'weryfikacja-panel') {
       if (!await ensureManager(interaction)) return true;
+      await defer(interaction);
       const role = interaction.options.getRole('rola', true);
       const bot = interaction.guild.members.me ?? await interaction.guild.members.fetchMe();
-      if (role.managed || !bot.permissions.has(PermissionFlagsBits.ManageRoles) || role.position >= bot.roles.highest.position) {
+      const roleCheck = botCanAssignRole(bot, role);
+      if (!roleCheck.ok) {
+        verificationLog('warn', 'panel_publish_blocked', { guildId: interaction.guildId, roleId: role?.id, reason: roleCheck.reason, userId: interaction.user.id });
         return reply(interaction, withAdministratorInvite('Bot musi mieć Zarządzanie rolami, a rola weryfikacji musi być niżej niż rola bota.', interaction, cfg.clientId));
       }
       const verifySettings = featureStore.snapshot().verification;
       const buttonLabel = verifySettings.buttonLabel || 'Zweryfikuj się';
-      const button = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('strefa:verify:confirm').setLabel(buttonLabel).setEmoji('✅').setStyle(ButtonStyle.Success));
+      const button = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(VERIFY_CUSTOM_ID).setLabel(buttonLabel).setEmoji('✅').setStyle(ButtonStyle.Success));
       const message = await interaction.channel.send({
         embeds: [new EmbedBuilder().setColor(0x43b581).setTitle(verifySettings.title || '✅ Weryfikacja').setDescription(verifySettings.description || `Kliknij przycisk, aby otrzymać rolę <@&${role.id}>.`)],
         components: [button], allowedMentions: { roles: [] },
       });
       await featureStore.update(state => { state.verification = { ...state.verification, roleId: role.id, channelId: interaction.channelId, messageId: message.id, title: verifySettings.title || '✅ Weryfikacja', description: verifySettings.description || `Kliknij przycisk, aby otrzymać rolę <@&${role.id}>.`, buttonLabel }; });
+      verificationLog('info', 'panel_published', { guildId: interaction.guildId, roleId: role.id, channelId: interaction.channelId, messageId: message.id, userId: interaction.user.id });
       await log(interaction.guild, '✅ Panel weryfikacji', `Rola: <@&${role.id}>\nUstawił: <@${interaction.user.id}>`);
       return reply(interaction, `✅ Panel weryfikacji opublikowano: ${message.url}`);
     }
@@ -811,19 +816,8 @@ export function createFeatureHandlers({
   }
 
   async function button(interaction) {
-    if (interaction.customId === 'strefa:verify:confirm') {
-      const roleId = featureStore.snapshot().verification.roleId;
-      if (!roleId) return reply(interaction, 'Weryfikacja nie jest jeszcze skonfigurowana.');
-      const role = await interaction.guild.roles.fetch(roleId).catch(() => null);
-      const bot = interaction.guild.members.me ?? await interaction.guild.members.fetchMe();
-      if (!role || role.managed || !bot.permissions.has(PermissionFlagsBits.ManageRoles) || role.position >= bot.roles.highest.position) {
-        return reply(interaction, 'Nie można nadać skonfigurowanej roli. Administracja musi sprawdzić rolę i hierarchię.');
-      }
-      const member = await interaction.guild.members.fetch(interaction.user.id);
-      if (member.roles.cache.has(roleId)) return reply(interaction, `Masz już rolę <@&${roleId}>.`);
-      await member.roles.add(role, 'Weryfikacja przez panel StrefaBot');
-      await log(interaction.guild, '✅ Użytkownik zweryfikowany', `Użytkownik: <@${interaction.user.id}>\nRola: <@&${roleId}>`);
-      return reply(interaction, `✅ Weryfikacja zakończona. Otrzymujesz rolę <@&${roleId}>.`);
+    if (isVerificationButton(interaction.customId)) {
+      return handleVerificationButton(interaction, { featureStore, reply, defer, log });
     }
     if (interaction.customId === 'strefa:ticket:open') {
       const settings = featureStore.snapshot().tickets;
@@ -944,5 +938,8 @@ export function createFeatureHandlers({
     if (!member.guild || member.user.bot) return;
     await log(member.guild, joined ? '👋 Użytkownik dołączył' : '🚪 Użytkownik opuścił serwer', `Użytkownik: ${member.user.tag || member.user.username} (${member.id})`, 0x5865f2, 'members');
   }
-  return { command, button, voiceState, messageDeleted, channelChanged, autoModerationAction, refreshStatisticsChannels, publishStatistics, queueStatisticsRefresh, stopStatisticsUpdates, memberChanged };
+  async function memberJoinedVerification(member) {
+    return assignUnverifiedOnJoin(member, { featureStore });
+  }
+  return { command, button, voiceState, messageDeleted, channelChanged, autoModerationAction, refreshStatisticsChannels, publishStatistics, queueStatisticsRefresh, stopStatisticsUpdates, memberChanged, memberJoinedVerification };
 }

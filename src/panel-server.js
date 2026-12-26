@@ -18,6 +18,7 @@ import { authorizeBackupExport, backupExportToNdjson, buildBackupExport, protect
 import { createProtectedLogStore } from './protected-log-store.js';
 import { readServerStatistics } from './server-statistics.js';
 import { guildStore, botInvite, memberHasAdminAccess } from './guild-store.js';
+import { VERIFY_CUSTOM_ID } from './verification.js';
 import { millionaireSummary } from './millionaires.js';
 import { fetchUserGuilds, fetchBotGuildIds, chooseHomeGuild, manageableGuilds as selectManageableGuilds } from './guild-discovery.js';
 import { loadReleases } from './changelog-releases.js';
@@ -635,7 +636,7 @@ export function startPanelServer({ client, getApplications: rootGetApplications,
           if (!channelPermissions?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks])) return json(res, 400, { error: 'Bot potrzebuje dostępu, wysyłania wiadomości i osadzania linków w wybranym kanale.' });
           const payload = {
             embeds: [new EmbedBuilder().setColor(0x43b581).setTitle(title).setDescription(description)],
-            components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('strefa:verify:confirm').setLabel(buttonLabel).setEmoji('✅').setStyle(ButtonStyle.Success))],
+            components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(VERIFY_CUSTOM_ID).setLabel(buttonLabel).setEmoji('✅').setStyle(ButtonStyle.Success))],
             allowedMentions: { parse: [] },
           };
           const oldChannel = state.channelId ? channels.get(state.channelId) : null;
@@ -646,7 +647,8 @@ export function startPanelServer({ client, getApplications: rootGetApplications,
             message = await channel.send(payload);
             if (oldMessage) await oldMessage.delete().catch(() => {});
           }
-          await featureStore.update(data => { data.verification = { roleId: role.id, channelId: channel.id, messageId: message.id, title, description, buttonLabel }; });
+          await featureStore.update(data => { data.verification = { ...data.verification, roleId: role.id, channelId: channel.id, messageId: message.id, title, description, buttonLabel }; });
+          console.log(`verification panel_published guildId=${guild.id} roleId=${role.id} channelId=${channel.id} messageId=${message.id}`);
           return json(res, 200, { ok: true, config: { roleId: role.id, channelId: channel.id, messageId: message.id, title, description, buttonLabel, channelName: channel.name, roleName: role.name, messageUrl: message.url } });
         }
         if (route === '/api/auto-channels' || route === '/api/voice-support') {

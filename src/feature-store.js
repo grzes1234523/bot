@@ -18,7 +18,7 @@ export const initialState = () => ({
   statisticsChannels: { categoryId: null, onlineChannelId: null, membersChannelId: null, botsChannelId: null, panelChannelId: null, panelMessageId: null },
   tickets: { categoryId: null, supportRoleId: null, panels: [], items: [], nextId: 1, blacklist: [], logChannelId: null, maxOpenPerUser: 1, guildSettings: {}, auditLogs: [] },
   embeds: { messages: [], templates: [], scheduled: [], drafts: [] },
-  verification: { roleId: null, channelId: null, messageId: null, title: '✅ Weryfikacja', description: 'Kliknij przycisk, aby otrzymać rolę po weryfikacji.', buttonLabel: 'Zweryfikuj się' },
+  verification: { roleId: null, unverifiedRoleId: null, channelId: null, messageId: null, title: '✅ Weryfikacja', description: 'Kliknij przycisk, aby otrzymać rolę po weryfikacji.', buttonLabel: 'Zweryfikuj się' },
   automod: { keywords: [], ruleId: null, enabled: true },
   logChannelId: null,
   changelog: {},

@@ -32,7 +32,7 @@ Jeśli włączysz statystyki statusu członków, w Discord Developer Portal → 
 - **Logi:** `/logi-ustaw kanal:#kanał` wybiera kanał logów. Bot zapisuje działania moderacyjne, ticketów, weryfikacji, Auto Mod i zmiany kanałów; treści usuniętych wiadomości z zwykłych kanałów nie są kopiowane. Chronione kanały logów są archiwizowane w PostgreSQL, a usunięty wpis wraca z oznaczeniem `♻️ Przywrócono usunięty log`.
 - **Moderowane kanały:** `/moderowane-kanaly` pokazuje slowmode i blokady pisania; slowmode ustawisz przez `/moderacja-slowmode`.
 - **Tickets:** `/tickets-panel` publikuje przycisk otwierający prywatny kanał. Zamknięcie archiwizuje kanał i zachowuje historię. Bot potrzebuje `Manage Channels`.
-- **Weryfikacja:** `/weryfikacja-panel rola:@rola` publikuje przycisk nadający wybraną rolę. Bot musi mieć `Manage Roles`, a rola musi znajdować się poniżej roli bota.
+- **Weryfikacja:** `/weryfikacja-panel rola:@rola` publikuje przycisk nadający wybraną rolę. Bot musi mieć `Manage Roles`, a rola musi znajdować się poniżej roli bota. Gdy zapisana rola jest pusta albo nieaktualna, bot szuka roli Zweryfikowany / Członek / Member / Gracz. Jeśli na serwerze jest rola Niezweryfikowany, bot nadaje ją przy wejściu i zdejmuje po kliknięciu przycisku.
 
 Komendy administracyjne odpowiadają osobom z `Manage Server`/`Administrator`, skonfigurowaną rolą `STAFF_ROLE_ID` albo rolą `WS_Właściciel`. Rola `WS_Właściciel` działa na każdym serwerze, także gdy nie ma bitu Discord Administrator. Rola dla kandydatów po akceptacji (`ACCEPTED_ROLE_ID`) pozostaje oddzielna od roli przyznawanej podczas weryfikacji.
 

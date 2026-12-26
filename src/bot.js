@@ -25,6 +25,7 @@ import { commandFailureMessage } from './guild-store.js';
 import { createTranslatorSystem, isTranslatorCommand } from './translator.js';
 import { createProtectedLogStore } from './protected-log-store.js';
 import { createProtectedLogSystem } from './protected-logs.js';
+import { isVerificationButton } from './verification.js';
 const cfg = readConfig();
 const dataDirectory = process.env.STREFA_BOT_DATA_DIR?.trim() || path.join(process.cwd(), 'data');
 const store = new ApplicationStore(path.join(dataDirectory, 'applications.json'));
@@ -217,7 +218,11 @@ client.on(Events.InteractionCreate, async interaction => {
     return;
   }
   const isFeature = interaction.isChatInputCommand() && isFeatureCommand(interaction.commandName);
-  const isFeatureButton = interaction.isButton() && interaction.customId.startsWith('strefa:');
+  const isVerifyButton = interaction.isButton() && isVerificationButton(interaction.customId);
+  const isFeatureButton = interaction.isButton() && (interaction.customId.startsWith('strefa:') || isVerifyButton);
+  if (isVerifyButton) {
+    console.log(`verification button_received guildId=${interaction.guildId ?? ''} channelId=${interaction.channelId ?? ''} userId=${interaction.user?.id ?? ''} customId=${interaction.customId}`);
+  }
   const isPro = interaction.isChatInputCommand() && isProCommand(interaction.commandName);
   const isProInteraction = (interaction.isButton() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) && (interaction.customId.startsWith('strefa:ticket-pro:') || interaction.customId.startsWith('strefa:embed:'));
   const relevant = isFeature || isFeatureButton || isPro || isProInteraction || (interaction.isChatInputCommand() ? interaction.commandName.startsWith('rekrutacja-')
@@ -228,7 +233,14 @@ client.on(Events.InteractionCreate, async interaction => {
     if (isProInteraction) return interaction.isModalSubmit() ? await proSystem.modal(interaction) : await proSystem.button(interaction);
     if (interaction.isButton() && interaction.customId === 'strefa:ticket:close') return await proSystem.closeLegacy(interaction);
     if (isFeature) return await featureHandlers.command(interaction);
-    if (isFeatureButton) return await featureHandlers.button(interaction);
+    if (isFeatureButton) {
+      await featureHandlers.button(interaction);
+      if (interaction.isRepliable?.() && !interaction.replied && !interaction.deferred) {
+        console.warn(`unhandled_button guildId=${interaction.guildId ?? ''} customId=${interaction.customId} userId=${interaction.user?.id ?? ''}`);
+        await interaction.reply({ content: 'Ten przycisk nie jest już obsługiwany. Poproś administrację o ponowne opublikowanie panelu.', flags: MessageFlags.Ephemeral }).catch(() => {});
+      }
+      return;
+    }
     if (!interaction.inGuild()) {
       return interaction.reply({ content: 'Rekrutacja działa na serwerze Discord.', flags: MessageFlags.Ephemeral });
     }
@@ -267,6 +279,7 @@ client.on(Events.MessageReactionAdd, (reaction, user) => translatorSystem.reacti
 client.on(Events.GuildMemberAdd, member => welcomeSystem.memberJoined(member).catch(error => reportFailure('Nie udało się wysłać powitania', error)));
 client.on(Events.GuildMemberRemove, member => farewellSystem.memberLeft(member).catch(error => reportFailure('Nie udało się wysłać pożegnania', error)));
 client.on(Events.GuildMemberAdd, member => featureHandlers.memberChanged(member, true).catch(error => reportFailure('Błąd logu dołączenia', error)));
+client.on(Events.GuildMemberAdd, member => featureHandlers.memberJoinedVerification(member).catch(error => reportFailure('Nie udało się nadać roli niezweryfikowanego', error)));
 client.on(Events.GuildMemberRemove, member => featureHandlers.memberChanged(member, false).catch(error => reportFailure('Błąd logu odejścia', error)));
 client.on(Events.GuildMemberAdd, member => { if (member.guild) featureHandlers.queueStatisticsRefresh(member.guild); });
 client.on(Events.GuildMemberRemove, member => { if (member.guild) featureHandlers.queueStatisticsRefresh(member.guild); });
