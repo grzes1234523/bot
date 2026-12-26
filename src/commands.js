@@ -7,6 +7,7 @@ import { serverBuilderCommands } from './server-builder.js';
 import { changelogCommands } from './changelog.js';
 import { proCommands } from './pro-system.js';
 import { translatorCommands } from './translator.js';
+import { rolePermissionCommands } from './role-permissions.js';
 
 const applicationId = command => command.addStringOption(opt =>
   opt.setName('id').setDescription('ID podania, np. A3D4F501').setRequired(true));
@@ -57,5 +58,5 @@ for(const command of recruitmentCommands){
   command.setDMPermission(false);
 }
 
-export const commands = [...serverBuilderCommands, ...recruitmentCommands, ...featureCommands, ...levelCommands, ...welcomeCommands, ...farewellCommands, ...communityCommands, ...translatorCommands];
+export const commands = [...serverBuilderCommands, ...recruitmentCommands, ...featureCommands, ...levelCommands, ...welcomeCommands, ...farewellCommands, ...communityCommands, ...translatorCommands, ...rolePermissionCommands];
 export const guildRegistrationCommands = [...commands, ...changelogCommands, ...proCommands];

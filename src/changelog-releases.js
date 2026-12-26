@@ -1,6 +1,19 @@
 /** Jedno źródło wpisów o zmianach bota i strony. Daty pochodzą z historii gita. */
 export const changelogReleases = [
   {
+    id: '2026.12.26-uprawnienia-rol',
+    version: '2026.12.26-uprawnienia-rol',
+    date: '2026-12-26',
+    zmienione: [
+      'Role serwera dostają spójne uprawnienia, nazwy z ikoną, kolory i wyróżnienie na liście członków. Role zarządzane i nieznane zostają bez zmian.',
+      'Kanał informacja-bot, status-bota i tickety pozostają widoczne dla Właściciela, WS_Właściciel, Admina, Moderatora i Helpera także bez bitu Administrator.',
+    ],
+    dodane: [
+      'Po zalogowaniu bot sam synchronizuje uprawnienia ról w tle. Komenda /uprawnienia-rol pokazuje podgląd albo ponawia synchronizację dla administracji i roli WS_Właściciel.',
+    ],
+    usuniete: [],
+  },
+  {
     id: '2026.12.26-online-osoby',
     version: '2026.12.26-online-osoby',
     date: '2026-12-26',

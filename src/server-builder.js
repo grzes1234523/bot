@@ -2,6 +2,7 @@ import { ChannelType, MessageFlags, PermissionFlagsBits as P, SlashCommandBuilde
 import { serverPresets, presetChoices } from './server-presets.js';
 import { memberOverwrite, roleOverwrite } from './permission-overwrites.js';
 import { hasPrivilegedRole, isGuildOwner, withAdministratorInvite } from './guild-store.js';
+import { isStaffAccessRole, rolesShareIdentity } from './role-permissions.js';
 
 const fullCommand=name=>new SlashCommandBuilder().setName(name).setDescription('Dodaje brakujące kanały, kategorie i role całego serwera. NICZEGO NIE USUWA.').setDMPermission(false).addStringOption(o=>o.setName('wariant').setDescription(`Wybierz układ 1-${presetChoices.length}; domyślnie 3. Rozbudowana społeczność`).addChoices(...presetChoices));
 export const serverBuilderCommands=[
@@ -25,7 +26,7 @@ export function presetRolePermissions(name){
   return [];
 }
 export function isStaffRoleName(name){
-  return presetRolePermissions(name).length>0;
+  return presetRolePermissions(name).length>0||isStaffAccessRole({name});
 }
 function grantablePermissions(bot,wanted){
   if(!wanted.length)return [];
@@ -56,7 +57,7 @@ export function createServerBuilderSystem({client}) {
       const [channels,roles]=await Promise.all([i.guild.channels.fetch(),i.guild.roles.fetch()]);
       const reason=`Dodawanie przez ${i.user.id}; bez usuwania istniejących elementów`;
       const ensureRole=async definition=>{
-        const existing=roles.find(role=>role.id!==i.guild.id&&!role.managed&&normalize(role.name)===normalize(definition.name));
+        const existing=roles.find(role=>role.id!==i.guild.id&&!role.managed&&(normalize(role.name)===normalize(definition.name)||rolesShareIdentity(role.name,definition.name)));
         if(existing){reused++;return existing;}
         const wanted=presetRolePermissions(definition.name);
         const granted=grantablePermissions(bot,wanted);

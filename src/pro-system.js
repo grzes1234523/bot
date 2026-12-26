@@ -5,6 +5,7 @@ import {
 } from 'discord.js';
 import { everyoneRoleId, memberOverwrite, roleOverwrite } from './permission-overwrites.js';
 import { hasAdminAccess, hasPrivilegedRole, privilegedRoles, withAdministratorInvite } from './guild-store.js';
+import { ticketAccessRoles } from './role-permissions.js';
 
 const TICKET_BUTTON = 'strefa:ticket-pro:';
 const purple = 0x8b5cf6;
@@ -1113,7 +1114,7 @@ export function createProSystem({ client, featureStore, cfg }) {
           memberOverwrite(client.user.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.AttachFiles] }),
         ];
         if (role) overwrites.push(roleOverwrite(role.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] }));
-        for (const privileged of privilegedRoles(interaction.guild)) {
+        for (const privileged of ticketAccessRoles(interaction.guild)) {
           if (privileged.id !== role?.id) overwrites.push(roleOverwrite(privileged.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles] }));
         }
         const channel = await interaction.guild.channels.create({ name: `ticket-${ticketId}`, type: ChannelType.GuildText, parent: category?.categoryId || panel.categoryId || snapshot.tickets.guildSettings?.[interaction.guildId]?.categoryId || undefined, permissionOverwrites: overwrites, reason: `Ticket ${ticketId} od ${interaction.user.tag}` });
