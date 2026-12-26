@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Collection } from 'discord.js';
-import { collectLiveServerStatistics, collectServerStatistics, readServerStatistics, createStatisticsMemberLoader } from '../src/server-statistics.js';
+import { collectLiveServerStatistics, collectServerStatistics, countOnlineHumans, readServerStatistics, createStatisticsMemberLoader } from '../src/server-statistics.js';
 import { createFeatureHandlers } from '../src/features.js';
 
 function guildFixture() {
@@ -14,8 +14,29 @@ function guildFixture() {
 }
 test('liczy pełną listę członków, ludzi, boty i widoczne statusy online', () => {
   const result = collectServerStatistics(guildFixture());
-  assert.deepEqual([result.members, result.humans, result.bots, result.online], [3, 2, 1, 2]);
+  assert.deepEqual([result.members, result.humans, result.bots, result.online], [3, 2, 1, 1]);
   assert.ok(readServerStatistics(result, 'guild'));
+});
+test('nie wlicza botów online, idle ani dnd do licznika online przy pełnej liście członków', () => {
+  const cache = new Collection([
+    ['human-online', { user: { bot: false }, presence: { status: 'online' } }],
+    ['human-idle', { user: { bot: false }, presence: { status: 'idle' } }],
+    ['human-dnd', { user: { bot: false }, presence: { status: 'dnd' } }],
+    ['human-offline', { user: { bot: false }, presence: { status: 'offline' } }],
+    ['human-invisible', { user: { bot: false }, presence: { status: 'invisible' } }],
+    ['bot-online', { user: { bot: true }, presence: { status: 'online' } }],
+    ['bot-idle', { user: { bot: true }, presence: { status: 'idle' } }],
+    ['bot-dnd', { user: { bot: true }, presence: { status: 'dnd' } }],
+  ]);
+  const guild = { id: 'guild', memberCount: 8, members: { cache, fetch: async () => cache } };
+  const result = collectServerStatistics(guild);
+  assert.deepEqual([result.members, result.humans, result.bots, result.online], [8, 5, 3, 3]);
+  assert.equal(countOnlineHumans(guild), 3);
+  assert.ok(result.online <= result.humans);
+});
+test('odrzuca zapisane statystyki, gdy online przekracza liczbę ludzi', () => {
+  const snapshot = collectServerStatistics(guildFixture(), 1000000);
+  assert.equal(readServerStatistics({ ...snapshot, online: snapshot.humans + 1 }, 'guild', 1000000), null);
 });
 test('nie przedstawia niepełnego cache REST jako zera ludzi i jednego bota', () => {
   const guild = guildFixture(); guild.members.cache.delete('human');
@@ -35,7 +56,7 @@ test('publikuje dane dla panelu nawet bez utworzonych kanałów głosowych', asy
   const guild = guildFixture(); await handlers.refreshStatisticsChannels(guild);
   assert.equal(state.serverStatistics.members, 3);
   guild.members.cache.get('human').presence.status = 'offline';
-  await handlers.publishStatistics(guild); assert.equal(state.serverStatistics.online, 1);
+  await handlers.publishStatistics(guild); assert.equal(state.serverStatistics.online, 0);
 });
 
 test('pełny cache nie pobiera ponownie członków przy kolejnych odświeżeniach',async()=>{
@@ -68,7 +89,63 @@ test('liczniki na żywo korzystają z memberCount i cache presence, gdy lista ni
  const guild=guildFixture();guild.memberCount=4;guild.presences={cache:new Collection([['human',{status:'online'}]])};
  guild.members.cache.get('human').presence=null;
  const live=collectLiveServerStatistics(guild);
- assert.equal(live.complete,false);assert.equal(live.members,4);assert.equal(live.online,2);
+ assert.equal(live.complete,false);assert.equal(live.members,4);assert.equal(live.online,1);
+});
+test('fallback presence nie wlicza botów online, idle ani dnd',()=>{
+ const cache=new Collection([
+  ['human-online',{user:{bot:false},presence:null}],
+  ['human-idle',{user:{bot:false},presence:null}],
+  ['human-dnd',{user:{bot:false},presence:null}],
+  ['human-offline',{user:{bot:false},presence:null}],
+  ['bot-online',{user:{bot:true},presence:null}],
+  ['bot-idle',{user:{bot:true},presence:null}],
+  ['bot-dnd',{user:{bot:true},presence:null}],
+ ]);
+ const guild={
+  id:'guild', memberCount:8, members:{cache},
+  presences:{cache:new Collection([
+   ['human-online',{status:'online',user:{bot:false}}],
+   ['human-idle',{status:'idle',user:{bot:false}}],
+   ['human-dnd',{status:'dnd',user:{bot:false}}],
+   ['human-offline',{status:'offline',user:{bot:false}}],
+   ['bot-online',{status:'online',user:{bot:true}}],
+   ['bot-idle',{status:'idle'}],
+   ['bot-dnd',{status:'dnd',user:{bot:true}}],
+  ])},
+ };
+ const live=collectLiveServerStatistics(guild);
+ assert.equal(live.complete,false);
+ assert.deepEqual([live.members, live.humans, live.bots, live.online], [8, 5, 3, 3]);
+ assert.equal(countOnlineHumans(guild), 3);
+});
+test('gdy nie ma cache członków, licznik online z presence pomija boty',()=>{
+ const guild={
+  id:'guild',
+  members:{cache:new Collection()},
+  presences:{cache:new Collection([
+   ['human',{status:'online',user:{bot:false}}],
+   ['idle-human',{status:'idle',user:{bot:false}}],
+   ['bot-online',{status:'online',user:{bot:true}}],
+   ['bot-dnd',{status:'dnd',user:{bot:true}}],
+  ])},
+ };
+ assert.equal(countOnlineHumans(guild), 2);
+});
+test('presence bez flagi bota nie liczy się, gdy członek w cache jest botem',()=>{
+ const cache=new Collection([
+  ['human',{user:{bot:false},presence:null}],
+  ['bot',{user:{bot:true},presence:null}],
+ ]);
+ const guild={
+  id:'guild', memberCount:3, members:{cache},
+  presences:{cache:new Collection([
+   ['human',{status:'dnd'}],
+   ['bot',{status:'online'}],
+  ])},
+ };
+ const live=collectLiveServerStatistics(guild);
+ assert.equal(live.online, 1);
+ assert.equal(countOnlineHumans(guild), 1);
 });
 test('gdy withPresences pada, loader pobiera członków bez obecności',async()=>{
  const guild=guildFixture();guild.memberCount=4;const calls=[];

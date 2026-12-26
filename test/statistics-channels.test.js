@@ -120,12 +120,12 @@ test('rozpoznaje kanały statystyk po zapisanych ID i po nazwach z kropką oraz 
 test('liczy online, wszystkich członków i boty z pełnej listy obecności', () => {
   const { guild } = guildWithStatsChannels();
   const result = collectServerStatistics(guild);
-  assert.deepEqual([result.members, result.online, result.bots, result.humans], [3, 2, 1, 2]);
+  assert.deepEqual([result.members, result.online, result.bots, result.humans], [3, 1, 1, 2]);
 });
 
 test('odświeża liczniki znalezione po nazwie i pomija zbędną zmianę nazwy', async () => {
   const fixture = guildWithStatsChannels();
-  fixture.online.name = '🟢 · online 2';
+  fixture.online.name = '🟢 · online 1';
   fixture.members.name = '👥 · wszyscy 3';
   fixture.bots.name = '🤖 · boty 1';
   const handlers = handlersFor(fixture.state);
@@ -136,7 +136,7 @@ test('odświeża liczniki znalezione po nazwie i pomija zbędną zmianę nazwy',
   assert.equal(fixture.state.statisticsChannels.onlineChannelId, 'online');
   fixture.guild.members.cache.get('offline').presence = { status: 'online' };
   await handlers.refreshStatisticsChannels(fixture.guild);
-  assert.deepEqual(fixture.online.renames, ['🟢 · online 3']);
+  assert.deepEqual(fixture.online.renames, ['🟢 · online 2']);
   handlers.stopStatisticsUpdates();
 });
 
@@ -144,7 +144,7 @@ test('nie zmienia nazwy kanału głosowego przed końcem cooldownu i dopina trai
   let clock = 1_000_000;
   const timers = [];
   const fixture = guildWithStatsChannels({ saved: true });
-  fixture.online.name = '🟢 · online 1';
+  fixture.online.name = '🟢 · online 0';
   const handlers = handlersFor(fixture.state, {
     now: () => clock,
     setTimeoutFn: (fn, ms) => {
@@ -155,17 +155,17 @@ test('nie zmienia nazwy kanału głosowego przed końcem cooldownu i dopina trai
     clearTimeoutFn: timer => { if (timer) timer.cleared = true; },
   });
   await handlers.refreshStatisticsChannels(fixture.guild);
-  assert.deepEqual(fixture.online.renames, ['🟢 · online 2']);
+  assert.deepEqual(fixture.online.renames, ['🟢 · online 1']);
   fixture.guild.members.cache.get('offline').presence = { status: 'dnd' };
   await handlers.refreshStatisticsChannels(fixture.guild);
-  assert.deepEqual(fixture.online.renames, ['🟢 · online 2']);
+  assert.deepEqual(fixture.online.renames, ['🟢 · online 1']);
   const pending = timers.filter(timer => !timer.cleared);
   assert.ok(pending.length >= 1);
   clock += 5.5 * 60 * 1000;
   for (const timer of pending) if (!timer.cleared && timer.at <= clock) timer.fn();
   await new Promise(resolve => setImmediate(resolve));
   await handlers.refreshStatisticsChannels(fixture.guild);
-  assert.deepEqual(fixture.online.renames, ['🟢 · online 2', '🟢 · online 3']);
+  assert.deepEqual(fixture.online.renames, ['🟢 · online 1', '🟢 · online 2']);
   handlers.stopStatisticsUpdates();
 });
 
