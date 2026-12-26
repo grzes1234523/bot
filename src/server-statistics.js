@@ -1,14 +1,34 @@
 import { withTimeout } from './async-operation.js';
 
 const MEMBER_FETCH_TIMEOUT_MS = 15_000;
+const VISIBLE_ONLINE_STATUSES = new Set(['online', 'idle', 'dnd']);
 
 export function memberPresence(member, guild, memberId = member?.id ?? member?.user?.id) {
   return member?.presence ?? guild?.presences?.cache?.get?.(memberId) ?? null;
 }
 
+function isBotAccount(member, guild, memberId, presence) {
+  if (member?.user?.bot === true) return true;
+  if (presence?.user?.bot === true) return true;
+  const cached = memberId != null ? guild?.members?.cache?.get?.(memberId) : null;
+  return cached?.user?.bot === true;
+}
+
 export function isMemberOnline(member, guild, memberId) {
-  const status = memberPresence(member, guild, memberId)?.status;
-  return Boolean(status && status !== 'offline');
+  const id = memberId ?? member?.id ?? member?.user?.id;
+  const presence = memberPresence(member, guild, id);
+  if (isBotAccount(member, guild, id, presence)) return false;
+  return VISIBLE_ONLINE_STATUSES.has(presence?.status);
+}
+
+export function countOnlineHumans(guild) {
+  const members = guild?.members?.cache;
+  if (members?.size) {
+    return members.filter((member, id) => isMemberOnline(member, guild, id)).size;
+  }
+  const presences = guild?.presences?.cache;
+  if (!presences?.size) return 0;
+  return presences.filter((presence, id) => isMemberOnline(members?.get?.(id) ?? null, guild, id)).size;
 }
 
 // Tylko klient Gateway ma kompletną listę członków i ich statusy.
@@ -18,7 +38,7 @@ export function collectServerStatistics(guild, now = Date.now()) {
   const bots = members.filter(member => member.user.bot).size;
   return {
     guildId: guild.id, members: members.size, bots, humans: members.size - bots,
-    online: members.filter((member, id) => isMemberOnline(member, guild, id)).size,
+    online: countOnlineHumans(guild),
     updatedAt: new Date(now).toISOString(),
   };
 }
@@ -37,7 +57,7 @@ export function collectLiveServerStatistics(guild, now = Date.now()) {
     members,
     bots,
     humans: Math.max(0, members - bots),
-    online: cache.filter((member, id) => isMemberOnline(member, guild, id)).size,
+    online: countOnlineHumans(guild),
     complete: false,
     cachedMembers: cache.size,
     updatedAt: new Date(now).toISOString(),
@@ -49,7 +69,7 @@ export function readServerStatistics(snapshot, guildId, now = Date.now()) {
   const age = now - Date.parse(snapshot.updatedAt);
   if (!Number.isFinite(age) || age < -5000 || age > 120000) return null;
   if (!['members', 'bots', 'humans', 'online'].every(key => Number.isInteger(snapshot[key]) && snapshot[key] >= 0)) return null;
-  if (snapshot.members !== snapshot.bots + snapshot.humans || snapshot.online > snapshot.members) return null;
+  if (snapshot.members !== snapshot.bots + snapshot.humans || snapshot.online > snapshot.humans) return null;
   return snapshot;
 }
 

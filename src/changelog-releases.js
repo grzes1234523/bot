@@ -1,6 +1,16 @@
 /** Jedno źródło wpisów o zmianach bota i strony. Daty pochodzą z historii gita. */
 export const changelogReleases = [
   {
+    id: '2026.12.26-online-osoby',
+    version: '2026.12.26-online-osoby',
+    date: '2026-12-26',
+    zmienione: [
+      'Licznik 🟢 · online, panel WWW i publikowane statystyki liczą tylko osoby ze statusem online, zaraz wracam albo nie przeszkadzać. Boty nie wchodzą do tej liczby, nawet gdy są widoczne jako online.',
+    ],
+    dodane: [],
+    usuniete: [],
+  },
+  {
     id: '2026.12.26-weryfikacja',
     version: '2026.12.26-weryfikacja',
     date: '2026-12-26',

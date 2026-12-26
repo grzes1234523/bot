@@ -24,7 +24,7 @@ Jeśli włączysz statystyki statusu członków, w Discord Developer Portal → 
 
 ## Moduły dodatkowe
 
-- **Statystyki:** `/statystyki` pokazuje liczbę członków, kanałów, podania i obieg monet. Kanały `online`, `wszyscy` i `boty` oraz `#statystyki` odświeżają się automatycznie po starcie, przy zmianie obecności lub składu serwera i w tle. W logach workera widać linię `📊 Statystyki` z liczbami, znalezionymi kanałami i wynikiem zmiany.
+- **Statystyki:** `/statystyki` pokazuje liczbę członków, kanałów, podania i obieg monet. Kanał `online` liczy tylko osoby ze statusem online, zaraz wracam albo nie przeszkadzać — boty są pomijane. Kanały `wszyscy` i `boty` oraz `#statystyki` odświeżają się automatycznie po starcie, przy zmianie obecności lub składu serwera i w tle. W logach workera widać linię `📊 Statystyki` z liczbami, znalezionymi kanałami i wynikiem zmiany.
 - **Ekonomia:** `/ekonomia-portfel`, `/ekonomia-daily` (100 StrefaCoins co 24 godziny), `/ekonomia-praca` (15–60 monet co godzinę), `/ekonomia-przelej` i `/ekonomia-ranking`.
 - **Auto kanały:** `/auto-kanaly-ustaw` ustawia kanał głosowy „dołącz, aby utworzyć pokój”, kategorię i szablon `{name}`. Puste pokoje utworzone przez bota są usuwane. Bot potrzebuje `Manage Channels` i `Move Members`.
 - **Moderacja:** `/moderacja-timeout`, `/moderacja-kick`, `/moderacja-ban`, `/moderacja-ostrzegaj`, `/moderacja-ostrzezenia` oraz `/moderacja-slowmode`. Krótkie komendy `/mute` i `/unmute` (Wyciszanie członków) oraz `/ban` i `/unban` (Banowanie członków) używają tych samych sprawdzeń i logów.
