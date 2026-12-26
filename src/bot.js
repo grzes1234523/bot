@@ -26,6 +26,7 @@ import { createTranslatorSystem, isTranslatorCommand } from './translator.js';
 import { createProtectedLogStore } from './protected-log-store.js';
 import { createProtectedLogSystem } from './protected-logs.js';
 import { isVerificationButton } from './verification.js';
+import { handleRolePermissionCommand, isRolePermissionCommand, syncClientRolePermissions, syncGuildRolePermissions } from './role-permissions.js';
 const cfg = readConfig();
 const dataDirectory = process.env.STREFA_BOT_DATA_DIR?.trim() || path.join(process.cwd(), 'data');
 const store = new ApplicationStore(path.join(dataDirectory, 'applications.json'));
@@ -127,6 +128,7 @@ client.once(Events.ClientReady, async ready => {
   shutdownTimers.add(statsTimer);
   statsTimer.unref?.();
   void refreshStats({ refreshMembers: true });
+  void syncClientRolePermissions(ready, { reportFailure }).catch(error => reportFailure('Automatyczna synchronizacja uprawnień ról', error));
   for (const joined of ready.guilds.cache.values()) {
     await initializeGuild(joined).catch(error => reportFailure(`Konfiguracja serwera ${joined?.name || 'nieznany'} (${joined?.id || 'bez id'})`, error));
   }
@@ -172,6 +174,7 @@ function initializeGuild(guild) {
 client.on(Events.GuildCreate, guild => {
   void initializeGuild(guild).then(() => publishWorkerStatus())
     .catch(error => reportFailure('Konfiguracja nowego serwera nie powiodła się', error));
+  void syncGuildRolePermissions(guild).catch(error => reportFailure(`Uprawnienia ról na ${guild?.name || 'serwerze'}`, error));
 });
 client.on(Events.GuildDelete, guild => { runtimes.remove(guild.id); void publishWorkerStatus(); });
 
@@ -181,6 +184,11 @@ client.on(Events.InteractionCreate, async interaction => {
   }
   if ((interaction.isButton() || interaction.isModalSubmit()) && interaction.customId.startsWith('strefa:rebuild:')) {
     return interaction.reply({content:'Usuwanie kanałów tym panelem jest wyłączone. Użyj /rozbuduj-serwer, aby dodać brakujące elementy bez kasowania.',flags:MessageFlags.Ephemeral});
+  }
+  if (interaction.isChatInputCommand() && isRolePermissionCommand(interaction.commandName)) {
+    try { await handleRolePermissionCommand(interaction); }
+    catch (error) { reportFailure('Błąd synchronizacji uprawnień ról', error); await replyFailure(interaction, error); }
+    return;
   }
   if (interaction.isChatInputCommand() && serverBuilderCommands.some(command=>command.name===interaction.commandName)) {
     try { await serverBuilder.command(interaction); }

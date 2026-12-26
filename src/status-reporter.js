@@ -1,6 +1,7 @@
 import { ChannelType, EmbedBuilder, PermissionFlagsBits } from 'discord.js';
 import { everyoneRoleId, loadGuildRoles, memberOverwrite, roleIsOnGuild, roleOverwrite } from './permission-overwrites.js';
 import { privilegedRoles } from './guild-store.js';
+import { staffAccessRoles } from './role-permissions.js';
 
 const CHANNEL_NAME = 'status-bota';
 const REPORT_TIMEOUT_MS = 3000;
@@ -113,10 +114,11 @@ export class BotStatusReporter {
           if (staffRoleId && staffRoleId !== everyoneId && (!known || roleIsOnGuild(guild, staffRoleId, roles))) {
             overwrites.push(roleOverwrite(staffRoleId, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] }));
           }
-          for (const role of privilegedRoles(roles ?? guild)) {
-            if (role.id !== everyoneId && role.id !== staffRoleId) {
-              overwrites.push(roleOverwrite(role.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] }));
-            }
+          const seenRoleIds = new Set([everyoneId, staffRoleId].filter(Boolean).map(String));
+          for (const role of [...privilegedRoles(roles ?? guild), ...staffAccessRoles(roles ?? guild)]) {
+            if (!role?.id || seenRoleIds.has(String(role.id))) continue;
+            seenRoleIds.add(String(role.id));
+            overwrites.push(roleOverwrite(role.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] }));
           }
           channel = await guild.channels.create({
             name: CHANNEL_NAME, type: ChannelType.GuildText,
@@ -138,7 +140,12 @@ export class BotStatusReporter {
     const overwrites = channel.permissionOverwrites?.cache;
     const everyone = overwrites?.get(everyoneRoleId(guild));
     if (!everyone?.deny.has(PermissionFlagsBits.ViewChannel) || everyone.allow.has(PermissionFlagsBits.ViewChannel)) return false;
-    const allowed = new Set([this.#client.user?.id, this.#cfg.staffRoleId, ...privilegedRoles(guild).map(role => role.id)]);
+    const allowed = new Set([
+      this.#client.user?.id,
+      this.#cfg.staffRoleId,
+      ...privilegedRoles(guild).map(role => role.id),
+      ...staffAccessRoles(guild).map(role => role.id),
+    ]);
     return [...overwrites.values()].every(overwrite => !overwrite.allow.has(PermissionFlagsBits.ViewChannel) || allowed.has(overwrite.id));
   }
 

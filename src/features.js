@@ -29,6 +29,7 @@ import {
   statisticsSettingsChanged,
 } from './statistics-channels.js';
 import { botInvite, hasAdminAccess, hasPrivilegedRole, isGuildOwner, privilegedRoles, withAdministratorInvite } from './guild-store.js';
+import { ticketAccessRoles } from './role-permissions.js';
 import { everyoneRoleId, memberOverwrite, roleOverwrite } from './permission-overwrites.js';
 import { VERIFY_CUSTOM_ID, assignUnverifiedOnJoin, botCanAssignRole, handleVerificationButton, isVerificationButton, verificationLog } from './verification.js';
 const command = name => new SlashCommandBuilder().setName(name);
@@ -833,7 +834,7 @@ export function createFeatureHandlers({
         memberOverwrite(botId, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.ManageChannels] }),
       ];
       if (supportRole) overwrites.push(roleOverwrite(supportRole.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] }));
-      for (const role of privilegedRoles(interaction.guild)) {
+      for (const role of ticketAccessRoles(interaction.guild)) {
         if (role.id !== supportRole?.id) overwrites.push(roleOverwrite(role.id, { allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] }));
       }
       const channel = await interaction.guild.channels.create({

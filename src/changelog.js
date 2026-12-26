@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ChannelType, EmbedBuilder, SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { hasAdminAccess, isPrivilegedRole } from './guild-store.js';
+import { isStaffAccessRole } from './role-permissions.js';
 import { loadReleases } from './changelog-releases.js';
 import { everyoneRoleId, loadGuildRoles, memberOverwrite, roleIsOnGuild, roleOverwrite } from './permission-overwrites.js';
 
@@ -35,7 +36,7 @@ function adminOverwrites(guild, me, staffRoleId, roles) {
   }
   for (const role of roles?.values?.() ?? []) {
     if (!role?.id || seen.has(String(role.id))) continue;
-    if (!role.permissions?.has?.(PermissionFlagsBits.Administrator) && !isPrivilegedRole(role)) continue;
+    if (!role.permissions?.has?.(PermissionFlagsBits.Administrator) && !isPrivilegedRole(role) && !isStaffAccessRole(role)) continue;
     seen.add(String(role.id));
     overwrites.push(roleOverwrite(role.id, {
       allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory],
