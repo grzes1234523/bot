@@ -19,6 +19,7 @@ import { createProtectedLogStore } from './protected-log-store.js';
 import { readServerStatistics } from './server-statistics.js';
 import { guildStore, botInvite, memberHasAdminAccess } from './guild-store.js';
 import { VERIFY_CUSTOM_ID } from './verification.js';
+import { ensureVerificationChannelVisibility } from './role-permissions.js';
 import { millionaireSummary } from './millionaires.js';
 import { fetchUserGuilds, fetchBotGuildIds, chooseHomeGuild, manageableGuilds as selectManageableGuilds } from './guild-discovery.js';
 import { loadReleases } from './changelog-releases.js';
@@ -648,6 +649,11 @@ export function startPanelServer({ client, getApplications: rootGetApplications,
             if (oldMessage) await oldMessage.delete().catch(() => {});
           }
           await featureStore.update(data => { data.verification = { ...data.verification, roleId: role.id, channelId: channel.id, messageId: message.id, title, description, buttonLabel }; });
+          await ensureVerificationChannelVisibility(guild, {
+            settings: { ...featureStore.snapshot().verification, channelId: channel.id },
+            extraChannels: [channel],
+            reason: 'Panel weryfikacji StrefaBot',
+          }).catch(error => console.warn(`verification channel_visibility_failed guildId=${guild.id} channelId=${channel.id} error=${error.message}`));
           console.log(`verification panel_published guildId=${guild.id} roleId=${role.id} channelId=${channel.id} messageId=${message.id}`);
           return json(res, 200, { ok: true, config: { roleId: role.id, channelId: channel.id, messageId: message.id, title, description, buttonLabel, channelName: channel.name, roleName: role.name, messageUrl: message.url } });
         }

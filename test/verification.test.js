@@ -175,6 +175,7 @@ test('dołączenie nadaje rolę niezweryfikowanego, a botów pomija', async () =
   const result = await assignUnverifiedOnJoin(member, { featureStore: f.store });
   assert.equal(result.assigned, true);
   assert.deepEqual(f.assigned, ['role-unverified']);
+  assert.equal(f.assigned.includes('role-verified'), false);
   const botJoin = await assignUnverifiedOnJoin({ ...member, user: { bot: true } }, { featureStore: f.store });
   assert.equal(botJoin.reason, 'bot_or_missing_guild');
 });

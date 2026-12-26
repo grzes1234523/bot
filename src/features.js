@@ -29,7 +29,7 @@ import {
   statisticsSettingsChanged,
 } from './statistics-channels.js';
 import { botInvite, hasAdminAccess, hasPrivilegedRole, isGuildOwner, privilegedRoles, withAdministratorInvite } from './guild-store.js';
-import { ticketAccessRoles } from './role-permissions.js';
+import { ensureVerificationChannelVisibility, ticketAccessRoles } from './role-permissions.js';
 import { everyoneRoleId, memberOverwrite, roleOverwrite } from './permission-overwrites.js';
 import { VERIFY_CUSTOM_ID, assignUnverifiedOnJoin, botCanAssignRole, handleVerificationButton, isVerificationButton, verificationLog } from './verification.js';
 const command = name => new SlashCommandBuilder().setName(name);
@@ -809,6 +809,11 @@ export function createFeatureHandlers({
         components: [button], allowedMentions: { roles: [] },
       });
       await featureStore.update(state => { state.verification = { ...state.verification, roleId: role.id, channelId: interaction.channelId, messageId: message.id, title: verifySettings.title || '✅ Weryfikacja', description: verifySettings.description || `Kliknij przycisk, aby otrzymać rolę <@&${role.id}>.`, buttonLabel }; });
+      await ensureVerificationChannelVisibility(interaction.guild, {
+        settings: { ...featureStore.snapshot().verification, channelId: interaction.channelId },
+        extraChannels: [interaction.channel],
+        reason: 'Panel weryfikacji StrefaBot',
+      }).catch(error => verificationLog('warn', 'channel_visibility_failed', { guildId: interaction.guildId, channelId: interaction.channelId, error: error.message }));
       verificationLog('info', 'panel_published', { guildId: interaction.guildId, roleId: role.id, channelId: interaction.channelId, messageId: message.id, userId: interaction.user.id });
       await log(interaction.guild, '✅ Panel weryfikacji', `Rola: <@&${role.id}>\nUstawił: <@${interaction.user.id}>`);
       return reply(interaction, `✅ Panel weryfikacji opublikowano: ${message.url}`);

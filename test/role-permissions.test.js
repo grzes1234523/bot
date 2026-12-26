@@ -1,19 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Collection, PermissionFlagsBits as P } from 'discord.js';
+import { ChannelType, Collection, OverwriteType, PermissionFlagsBits as P } from 'discord.js';
 import { isPrivilegedRoleName } from '../src/guild-store.js';
 import { foldName } from '../src/verification.js';
 import { isStaffRoleName } from '../src/server-builder.js';
 import {
   classifyRole,
   classifyRoleName,
+  ensureVerificationChannelVisibility,
   handleRolePermissionCommand,
+  isVerificationChannelName,
   permissionBits,
   previewGuildRolePermissions,
   rolePermissionCommands,
   rolesShareIdentity,
   syncGuildRolePermissions,
   targetPermissionsForTier,
+  verificationOverwriteReady,
 } from '../src/role-permissions.js';
 
 function bits(flags) {
@@ -57,11 +60,56 @@ function makeRole(overrides = {}) {
   return role;
 }
 
-function makeGuild({ roles, features = [], manageRoles = true, administrator = true } = {}) {
+function makeOverwrite(id, { allow = [], deny = [] } = {}) {
+  return {
+    id,
+    allow: { bitfield: bits(allow) },
+    deny: { bitfield: bits(deny) },
+  };
+}
+
+function makeChannel({ id, name, type = ChannelType.GuildText, overwrites = [] } = {}) {
+  const cache = new Collection(overwrites.map(item => [item.id, item]));
+  const channel = {
+    id,
+    name,
+    type,
+    permissionOverwrites: {
+      cache,
+      edits: [],
+      async edit(roleId, options, extra) {
+        this.edits.push({ roleId, options, extra });
+        const current = cache.get(roleId) ?? makeOverwrite(roleId);
+        const allow = new Set();
+        const deny = new Set();
+        for (const [flagName, flag] of Object.entries(P)) {
+          if (typeof flag !== 'bigint' && typeof flag !== 'number') continue;
+          if ((permissionBits(current.allow) & BigInt(flag)) === BigInt(flag)) allow.add(flag);
+          if ((permissionBits(current.deny) & BigInt(flag)) === BigInt(flag)) deny.add(flag);
+        }
+        for (const [key, value] of Object.entries(options ?? {})) {
+          const flag = P[key];
+          if (flag == null) continue;
+          allow.delete(flag);
+          deny.delete(flag);
+          if (value === true) allow.add(flag);
+          if (value === false) deny.add(flag);
+        }
+        const next = makeOverwrite(roleId, { allow: [...allow], deny: [...deny] });
+        cache.set(roleId, next);
+        return channel;
+      },
+    },
+  };
+  return channel;
+}
+
+function makeGuild({ roles, features = [], manageRoles = true, administrator = true, channels = [] } = {}) {
   const everyone = makeRole({ id: 'guild', name: '@everyone', permissions: bits([P.ViewChannel, P.SendMessages, P.Administrator, P.ManageGuild]) });
   const list = [everyone, ...(roles ?? [])];
   const cache = new Collection(list.map(role => [role.id, role]));
   cache.everyone = everyone;
+  const channelCache = new Collection(channels.map(channel => [channel.id, channel]));
   return {
     id: 'guild',
     name: 'Strefa Gry i Rozrywki',
@@ -70,6 +118,10 @@ function makeGuild({ roles, features = [], manageRoles = true, administrator = t
       everyone,
       cache,
       fetch: async () => cache,
+    },
+    channels: {
+      cache: channelCache,
+      fetch: async () => channelCache,
     },
     members: {
       me: {
@@ -182,13 +234,15 @@ test('każdy poziom ról dostaje właściwy zestaw uprawnień', () => {
   assert.equal(hasFlag(member, P.ModerateMembers), false);
 
   const unverified = targetPermissionsForTier('unverified');
-  assert.equal(unverified, bits([P.ViewChannel, P.ReadMessageHistory]));
+  assert.equal(unverified, bits([P.ReadMessageHistory]));
+  assert.equal(hasFlag(unverified, P.ViewChannel), false);
   assert.equal(hasFlag(unverified, P.SendMessages), false);
   assert.equal(hasFlag(unverified, P.Connect), false);
   assert.equal(hasFlag(unverified, P.AddReactions), false);
 
   const everyone = targetPermissionsForTier('everyone');
-  assert.equal(everyone, bits([P.ViewChannel, P.ReadMessageHistory, P.UseApplicationCommands]));
+  assert.equal(everyone, bits([P.ReadMessageHistory, P.UseApplicationCommands]));
+  assert.equal(hasFlag(everyone, P.ViewChannel), false);
   assert.equal(hasFlag(everyone, P.Administrator), false);
   assert.equal(hasFlag(everyone, P.ManageGuild), false);
   assert.equal(hasFlag(everyone, P.SendMessages), false);
@@ -238,13 +292,16 @@ test('synchronizacja ustawia uprawnienia i wygląd, a drugie wywołanie nic nie 
   assert.equal(member.name, '🎮・Gracz');
   assert.equal(unverified.name, '🔒・Niezweryfikowany');
   assert.equal(unverified.hoist, false);
-  assert.equal(permissionBits(unverified.permissions), bits([P.ViewChannel, P.ReadMessageHistory]));
+  assert.equal(permissionBits(unverified.permissions), bits([P.ReadMessageHistory]));
+  assert.equal(hasFlag(unverified.permissions, P.ViewChannel), false);
+  assert.equal(hasFlag(member.permissions, P.ViewChannel), true);
 
   assert.equal(decorative.name, 'Minecraft');
   assert.equal(permissionBits(decorative.permissions), 0n);
   assert.equal(decorative.hoist, false);
 
-  assert.equal(permissionBits(guild.roles.everyone.permissions), bits([P.ViewChannel, P.ReadMessageHistory, P.UseApplicationCommands]));
+  assert.equal(permissionBits(guild.roles.everyone.permissions), bits([P.ReadMessageHistory, P.UseApplicationCommands]));
+  assert.equal(hasFlag(guild.roles.everyone.permissions, P.ViewChannel), false);
   assert.equal(guild.roles.everyone.name, '@everyone');
   assert.equal(guild.roles.everyone.edits.every(edit => edit.name == null && edit.color == null && edit.hoist == null), true);
 
@@ -361,4 +418,79 @@ test('classifyRole oznacza @everyone i role managed', () => {
   const guild = makeGuild();
   assert.equal(classifyRole(guild.roles.everyone, guild).tier, 'everyone');
   assert.equal(classifyRole({ id: 'bot', name: 'Bot', managed: true }, guild).tier, 'managed');
+});
+
+test('nazwa kanału weryfikacji jest rozpoznawana po złożeniu', () => {
+  assert.equal(isVerificationChannelName('✅・weryfikacja'), true);
+  assert.equal(isVerificationChannelName('verification'), true);
+  assert.equal(isVerificationChannelName('💬・ogólny'), false);
+});
+
+test('synchronizacja zostawia #weryfikacja widoczne dla @everyone i niezweryfikowanych, a zwykłych kanałów nie rusza', async () => {
+  const unverified = makeRole({ id: 'unv', name: 'Niezweryfikowany' });
+  const member = makeRole({ id: 'member', name: '🎮 Gracz' });
+  const verify = makeChannel({
+    id: 'verify',
+    name: '✅・weryfikacja',
+    overwrites: [makeOverwrite('guild', { deny: [P.ViewChannel, P.SendMessages] })],
+  });
+  const general = makeChannel({ id: 'general', name: '💬・ogólny' });
+  const staff = makeChannel({
+    id: 'staff',
+    name: '🛠️・administracja',
+    overwrites: [makeOverwrite('guild', { deny: [P.ViewChannel] })],
+  });
+  const custom = makeChannel({ id: 'custom', name: 'wlasny-kanal' });
+  const guild = makeGuild({
+    roles: [unverified, member],
+    channels: [verify, general, staff, custom],
+  });
+
+  const first = await syncGuildRolePermissions(guild, {
+    log: () => {},
+    verification: { channelId: 'verify' },
+  });
+  assert.equal(hasFlag(guild.roles.everyone.permissions, P.ViewChannel), false);
+  assert.equal(hasFlag(unverified.permissions, P.ViewChannel), false);
+  assert.equal(hasFlag(member.permissions, P.ViewChannel), true);
+  assert.equal(verificationOverwriteReady(verify.permissionOverwrites.cache.get('guild')), true);
+  assert.equal(verificationOverwriteReady(verify.permissionOverwrites.cache.get('unv')), true);
+  assert.equal(verify.permissionOverwrites.edits[0].extra.type, OverwriteType.Role);
+  assert.equal(general.permissionOverwrites.edits.length, 0);
+  assert.equal(staff.permissionOverwrites.edits.length, 0);
+  assert.equal(custom.permissionOverwrites.edits.length, 0);
+  assert.equal(first.verification.updated, 1);
+
+  const editsBefore = verify.permissionOverwrites.edits.length;
+  const second = await syncGuildRolePermissions(guild, {
+    log: () => {},
+    verification: { channelId: 'verify' },
+  });
+  assert.equal(second.updated, 0);
+  assert.equal(second.verification.updated, 0);
+  assert.equal(second.verification.unchanged, 1);
+  assert.equal(verify.permissionOverwrites.edits.length, editsBefore);
+});
+
+test('kanał weryfikacji jest znajdowany po channelId nawet bez nazwy weryfikacja', async () => {
+  const verify = makeChannel({ id: 'gate', name: 'wejscie' });
+  const guild = makeGuild({ channels: [verify] });
+  const result = await ensureVerificationChannelVisibility(guild, {
+    settings: { channelId: 'gate' },
+    log: () => {},
+  });
+  assert.equal(result.updated, 1);
+  assert.equal(verificationOverwriteReady(verify.permissionOverwrites.cache.get('guild')), true);
+});
+
+test('błąd nadpisań kanału weryfikacji nie przerywa synchronizacji ról', async () => {
+  const member = makeRole({ id: 'member', name: 'Członek' });
+  const verify = makeChannel({ id: 'verify', name: 'weryfikacja' });
+  verify.permissionOverwrites.edit = async () => { throw new Error('Missing Permissions'); };
+  const guild = makeGuild({ roles: [member], channels: [verify] });
+  const logs = [];
+  const result = await syncGuildRolePermissions(guild, { log: message => logs.push(message) });
+  assert.equal(member.name, '🎮・Członek');
+  assert.equal(result.verification.skipped, 1);
+  assert.match(logs.join('\n'), /Kanał weryfikacji/);
 });

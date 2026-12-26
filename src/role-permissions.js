@@ -1,4 +1,4 @@
-import { EmbedBuilder, MessageFlags, PermissionFlagsBits as P, SlashCommandBuilder } from 'discord.js';
+import { ChannelType, EmbedBuilder, MessageFlags, OverwriteType, PermissionFlagsBits as P, SlashCommandBuilder } from 'discord.js';
 import { hasAdminAccess, isPrivilegedRoleName } from './guild-store.js';
 import { serverPresets } from './server-presets.js';
 
@@ -59,8 +59,8 @@ const TIER_PERMISSIONS = {
     ...MEMBER_FLAGS, P.UseExternalStickers, P.CreatePublicThreads, P.SendVoiceMessages,
   ]),
   member: bitsOf(MEMBER_FLAGS),
-  unverified: bitsOf([P.ViewChannel, P.ReadMessageHistory]),
-  everyone: bitsOf([P.ViewChannel, P.ReadMessageHistory, P.UseApplicationCommands]),
+  unverified: bitsOf([P.ReadMessageHistory]),
+  everyone: bitsOf([P.ReadMessageHistory, P.UseApplicationCommands]),
   decorative: 0n,
 };
 
@@ -317,7 +317,164 @@ export function formatRolePermissionLog(guild, result) {
   return `🛡️ Uprawnienia ról [${name}]: zaktualizowano=${result.updated}, bez zmian=${result.unchanged}, pominięto=${result.skipped}`;
 }
 
-export async function syncGuildRolePermissions(guild, { log = console.log, reason = 'Automatyczna synchronizacja uprawnień ról StrefaBot' } = {}) {
+const VERIFICATION_CHANNEL_ALLOW = {
+  ViewChannel: true,
+  ReadMessageHistory: true,
+  SendMessages: false,
+};
+
+export function isVerificationChannelName(name) {
+  const key = foldRoleName(name);
+  return key.includes('weryfikacj') || key.includes('verification');
+}
+
+function overwriteFlag(overwrite, flag) {
+  const bit = BigInt(flag);
+  if (permissionBits(overwrite?.allow) & bit) return true;
+  if (permissionBits(overwrite?.deny) & bit) return false;
+  return null;
+}
+
+export function verificationOverwriteReady(overwrite) {
+  return overwriteFlag(overwrite, P.ViewChannel) === true
+    && overwriteFlag(overwrite, P.ReadMessageHistory) === true
+    && overwriteFlag(overwrite, P.SendMessages) === false;
+}
+
+function iterateChannels(channels) {
+  if (!channels) return [];
+  if (Array.isArray(channels)) return channels;
+  if (typeof channels.values === 'function') return [...channels.values()];
+  if (typeof channels[Symbol.iterator] === 'function') {
+    return [...channels].map(entry => (Array.isArray(entry) ? (entry[1] ?? entry[0]) : entry));
+  }
+  return [];
+}
+
+async function loadChannels(guild) {
+  if (typeof guild?.channels?.fetch === 'function') {
+    const fetched = await guild.channels.fetch().catch(() => null);
+    if (fetched) return fetched;
+  }
+  return guild?.channels?.cache ?? null;
+}
+
+function channelById(channels, channelId) {
+  if (channelId == null || channelId === '') return null;
+  if (typeof channels?.get === 'function') {
+    return channels.get(channelId) ?? channels.get(String(channelId)) ?? null;
+  }
+  return iterateChannels(channels).find(channel => String(channel?.id) === String(channelId)) ?? null;
+}
+
+function isReadableVerificationChannel(channel) {
+  if (!channel) return false;
+  if (channel.type == null) return true;
+  return [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type);
+}
+
+export function verificationSettingsForGuild(featureStore, guildId, primaryGuildId) {
+  if (!featureStore?.snapshot) return {};
+  try {
+    const state = featureStore.snapshot() ?? {};
+    if (!primaryGuildId || String(guildId) === String(primaryGuildId)) return state.verification ?? {};
+    return state.serverModules?.[guildId]?.verification ?? state.serverModules?.[String(guildId)]?.verification ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export function findVerificationChannels(guild, channels, settings = {}, extraChannels = []) {
+  const found = [];
+  const seen = new Set();
+  const add = channel => {
+    if (!isReadableVerificationChannel(channel) || !channel?.id || seen.has(String(channel.id))) return;
+    seen.add(String(channel.id));
+    found.push(channel);
+  };
+  for (const channel of extraChannels) add(channel);
+  const configuredId = settings?.channelId ?? settings?.verifyChannelId ?? null;
+  add(channelById(channels, configuredId));
+  for (const channel of iterateChannels(channels)) {
+    if (isVerificationChannelName(channel?.name)) add(channel);
+  }
+  return found;
+}
+
+function overwriteFor(channel, roleId) {
+  const cache = channel?.permissionOverwrites?.cache;
+  if (!cache || roleId == null) return null;
+  if (typeof cache.get === 'function') return cache.get(roleId) ?? cache.get(String(roleId)) ?? null;
+  return iterateChannels(cache).find(item => String(item?.id) === String(roleId)) ?? null;
+}
+
+async function ensureRoleChannelOverwrite(channel, roleId, reason) {
+  if (!channel?.permissionOverwrites?.edit || roleId == null) return false;
+  if (verificationOverwriteReady(overwriteFor(channel, roleId))) return false;
+  await channel.permissionOverwrites.edit(roleId, VERIFICATION_CHANNEL_ALLOW, {
+    type: OverwriteType.Role,
+    reason,
+  });
+  return true;
+}
+
+export async function ensureVerificationChannelVisibility(guild, {
+  settings = {},
+  extraChannels = [],
+  log = console.log,
+  reason = 'Widoczność kanału weryfikacji StrefaBot',
+} = {}) {
+  const result = { updated: 0, unchanged: 0, skipped: 0, channels: [] };
+  if (!guild) {
+    result.skipped += 1;
+    return result;
+  }
+  try {
+    const channels = await loadChannels(guild);
+    const targets = findVerificationChannels(guild, channels, settings, extraChannels);
+    if (!targets.length) return result;
+
+    const roles = iterateRoles(await loadRoles(guild));
+    const everyoneId = guild.roles?.everyone?.id ?? guild.id;
+    const unverifiedIds = roles
+      .filter(role => classifyRole(role, guild).tier === 'unverified')
+      .map(role => role.id);
+
+    for (const channel of targets) {
+      const label = channel.name || channel.id;
+      try {
+        let changed = false;
+        if (await ensureRoleChannelOverwrite(channel, everyoneId, reason)) changed = true;
+        for (const roleId of unverifiedIds) {
+          if (await ensureRoleChannelOverwrite(channel, roleId, reason)) changed = true;
+        }
+        if (changed) {
+          result.updated += 1;
+          result.channels.push({ id: channel.id, name: label, status: 'updated' });
+        } else {
+          result.unchanged += 1;
+          result.channels.push({ id: channel.id, name: label, status: 'unchanged' });
+        }
+      } catch (error) {
+        result.skipped += 1;
+        result.channels.push({ id: channel.id, name: label, status: 'skipped', reason: error?.message || 'błąd nadpisań' });
+        log(`🛡️ Kanał weryfikacji [${guild.name || guild.id}] #${label}: pominięto — ${error?.message || error}`);
+      }
+    }
+  } catch (error) {
+    result.skipped += 1;
+    log(`🛡️ Kanał weryfikacji [${guild?.name || guild?.id || 'serwer'}]: pominięto — ${error?.message || error}`);
+  }
+  return result;
+}
+
+export async function syncGuildRolePermissions(guild, {
+  log = console.log,
+  reason = 'Automatyczna synchronizacja uprawnień ról StrefaBot',
+  featureStore,
+  primaryGuildId,
+  verification,
+} = {}) {
   const result = {
     updated: 0,
     unchanged: 0,
@@ -411,16 +568,23 @@ export async function syncGuildRolePermissions(guild, { log = console.log, reaso
     }
   }
 
+  const settings = verification ?? verificationSettingsForGuild(featureStore, guild.id, primaryGuildId);
+  result.verification = await ensureVerificationChannelVisibility(guild, {
+    settings,
+    log,
+    reason: 'Widoczność kanału weryfikacji po synchronizacji uprawnień ról',
+  });
+
   log(formatRolePermissionLog(guild, result));
   return result;
 }
 
-export async function syncClientRolePermissions(client, { log = console.log, reportFailure } = {}) {
+export async function syncClientRolePermissions(client, { log = console.log, reportFailure, featureStore, primaryGuildId } = {}) {
   const guilds = [...(client?.guilds?.cache?.values?.() ?? [])];
   const results = [];
   for (const guild of guilds) {
     try {
-      results.push(await syncGuildRolePermissions(guild, { log }));
+      results.push(await syncGuildRolePermissions(guild, { log, featureStore, primaryGuildId }));
     } catch (error) {
       log(`🛡️ Uprawnienia ról [${guild?.name || guild?.id || 'serwer'}]: pominięto=1 — ${error?.message || error}`);
       reportFailure?.(`Uprawnienia ról na ${guild?.name || 'serwerze'}`, error);
@@ -539,7 +703,7 @@ export const rolePermissionCommands = [
       )),
 ];
 
-export async function handleRolePermissionCommand(interaction) {
+export async function handleRolePermissionCommand(interaction, { featureStore, primaryGuildId } = {}) {
   const reply = payload => interaction.reply({ ...payload, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
   if (!interaction.guild) return reply({ content: 'Użyj tej komendy na serwerze Discord.' });
   if (!hasAdminAccess(interaction)) {
@@ -550,6 +714,8 @@ export async function handleRolePermissionCommand(interaction) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const result = await syncGuildRolePermissions(interaction.guild, {
       reason: `Synchronizacja uprawnień ról przez ${interaction.user?.id || 'administrację'}`,
+      featureStore,
+      primaryGuildId,
     });
     return interaction.editReply({ embeds: [buildRolePermissionEmbed(interaction.guild, result)], allowedMentions: { parse: [] } });
   }

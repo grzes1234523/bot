@@ -1,6 +1,19 @@
 /** Jedno źródło wpisów o zmianach bota i strony. Daty pochodzą z historii gita. */
 export const changelogReleases = [
   {
+    id: '2026.12.26-weryfikacja-widocznosc',
+    version: '2026.12.26-weryfikacja-widocznosc',
+    date: '2026-12-26',
+    zmienione: [
+      'Nowe i niezweryfikowane osoby nie widzą już wszystkich kanałów serwera. @everyone i rola Niezweryfikowany nie dostają Wyświetlania kanału.',
+      'Po weryfikacji rola Członek / Gracz / Zweryfikowany nadal od razu pokazuje zwykłe kanały. Kanały prywatne, administracyjne i ticketów zostają bez zmian.',
+    ],
+    dodane: [
+      'Synchronizacja uprawnień oraz publikacja panelu zostawiają #weryfikacja widoczne dla @everyone i roli Niezweryfikowany, z odczytem historii i bez pisania, żeby dało się kliknąć przycisk.',
+    ],
+    usuniete: [],
+  },
+  {
     id: '2026.12.26-uprawnienia-rol',
     version: '2026.12.26-uprawnienia-rol',
     date: '2026-12-26',
