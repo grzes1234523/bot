@@ -2,7 +2,7 @@ import { ChannelType, MessageFlags, PermissionFlagsBits as P, SlashCommandBuilde
 import { serverPresets, presetChoices } from './server-presets.js';
 import { memberOverwrite, roleOverwrite } from './permission-overwrites.js';
 import { hasPrivilegedRole, isGuildOwner, withAdministratorInvite } from './guild-store.js';
-import { isStaffAccessRole, rolesShareIdentity } from './role-permissions.js';
+import { foldRoleName, isStaffAccessRole, isVerificationChannelName, rolesShareIdentity } from './role-permissions.js';
 
 const fullCommand=name=>new SlashCommandBuilder().setName(name).setDescription('Dodaje brakujące kanały, kategorie i role całego serwera. NICZEGO NIE USUWA.').setDMPermission(false).addStringOption(o=>o.setName('wariant').setDescription(`Wybierz układ 1-${presetChoices.length}; domyślnie 3. Rozbudowana społeczność`).addChoices(...presetChoices));
 export const serverBuilderCommands=[
@@ -96,6 +96,9 @@ export function createServerBuilderSystem({client}) {
             // Nie modyfikujemy uprawnień ani treści istniejących kanałów.
             let overwrites;
             if(category.private||channel.private)overwrites=privatePermissions;
+            else if(isVerificationChannelName(channel.name)||foldRoleName(channel.key)==='verification'){
+              overwrites=[roleOverwrite(i.guild.id,{allow:[P.ViewChannel,P.ReadMessageHistory],deny:[P.SendMessages]}),memberOverwrite(client.user.id,{allow:[P.ViewChannel,P.SendMessages,P.ReadMessageHistory,P.EmbedLinks,P.AttachFiles]})];
+            }
             else if(channel.readOnly||channel.counter){
               const inherited=[...(parent.permissionOverwrites?.cache?.values()??[])].filter(o=>o.id!==i.guild.id&&o.id!==client.user.id).map(o=>({id:o.id,type:o.type,allow:o.allow.bitfield,deny:o.deny.bitfield}));
               const everyone=parent.permissionOverwrites?.cache?.get(i.guild.id);

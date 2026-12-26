@@ -128,7 +128,7 @@ client.once(Events.ClientReady, async ready => {
   shutdownTimers.add(statsTimer);
   statsTimer.unref?.();
   void refreshStats({ refreshMembers: true });
-  void syncClientRolePermissions(ready, { reportFailure }).catch(error => reportFailure('Automatyczna synchronizacja uprawnień ról', error));
+  void syncClientRolePermissions(ready, { reportFailure, featureStore, primaryGuildId: cfg.guildId }).catch(error => reportFailure('Automatyczna synchronizacja uprawnień ról', error));
   for (const joined of ready.guilds.cache.values()) {
     await initializeGuild(joined).catch(error => reportFailure(`Konfiguracja serwera ${joined?.name || 'nieznany'} (${joined?.id || 'bez id'})`, error));
   }
@@ -174,7 +174,7 @@ function initializeGuild(guild) {
 client.on(Events.GuildCreate, guild => {
   void initializeGuild(guild).then(() => publishWorkerStatus())
     .catch(error => reportFailure('Konfiguracja nowego serwera nie powiodła się', error));
-  void syncGuildRolePermissions(guild).catch(error => reportFailure(`Uprawnienia ról na ${guild?.name || 'serwerze'}`, error));
+  void syncGuildRolePermissions(guild, { featureStore, primaryGuildId: cfg.guildId }).catch(error => reportFailure(`Uprawnienia ról na ${guild?.name || 'serwerze'}`, error));
 });
 client.on(Events.GuildDelete, guild => { runtimes.remove(guild.id); void publishWorkerStatus(); });
 
@@ -186,7 +186,7 @@ client.on(Events.InteractionCreate, async interaction => {
     return interaction.reply({content:'Usuwanie kanałów tym panelem jest wyłączone. Użyj /rozbuduj-serwer, aby dodać brakujące elementy bez kasowania.',flags:MessageFlags.Ephemeral});
   }
   if (interaction.isChatInputCommand() && isRolePermissionCommand(interaction.commandName)) {
-    try { await handleRolePermissionCommand(interaction); }
+    try { await handleRolePermissionCommand(interaction, { featureStore, primaryGuildId: cfg.guildId }); }
     catch (error) { reportFailure('Błąd synchronizacji uprawnień ról', error); await replyFailure(interaction, error); }
     return;
   }
