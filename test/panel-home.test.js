@@ -46,7 +46,7 @@ test('z centrum dowodzenia da się dojść do istniejących modułów i listy ka
   const moduleLinks = [
     '#server-dashboard', '#server-control', '#module-statystyki', '#module-aktywnosc', '#module-powitania-pozegnania',
     '#module-ekonomia', '#module-poziomy', '#module-auto-kanaly', '#module-zabawy', '#module-pomysly', '#module-tlumacz',
-    '#module-moderacja', '#module-auto-mod', '#module-moderowane-kanaly', '#module-tickets', '#module-weryfikacja',
+    '#module-moderacja', '#module-anty-multikonto', '#module-auto-mod', '#module-moderowane-kanaly', '#module-tickets', '#module-weryfikacja',
     '#module-logi', '#module-automatyzacje',
   ];
   for (const href of moduleLinks) {
