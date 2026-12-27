@@ -16,6 +16,8 @@ import { sttConfigured, sttMissingNote, translationProviders } from './translate
 import { logSettings, logEvents, saveLogSettings } from './log-settings.js';
 import { authorizeBackupExport, backupExportToNdjson, buildBackupExport, protectedLogSettings, validateProtectedLogSettings } from './protected-logs.js';
 import { createProtectedLogStore } from './protected-log-store.js';
+import { createAntiAltStore } from './anti-alt-store.js';
+import { createAntiAltSystem, validateAntiAltPanelBody } from './anti-alt.js';
 import { readServerStatistics } from './server-statistics.js';
 import { guildStore, botInvite, memberHasAdminAccess } from './guild-store.js';
 import { VERIFY_CUSTOM_ID } from './verification.js';
@@ -95,9 +97,11 @@ function setSessionCookie(res, id, secret, baseUrl) {
   res.setHeader('Set-Cookie', `strefa_panel=${id}.${cookieSignature(id, secret)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL / 1000}${secure}`);
 }
 
-export function startPanelServer({ client, getApplications: rootGetApplications, getGuildApplications, featureStore: rootFeatureStore, discordMode = 'gateway', getWorkerStatus, refreshData, workerStatusTimeoutMs = 2000, refreshDataTimeoutMs = 2000, protectedLogStore }) {
+export function startPanelServer({ client, getApplications: rootGetApplications, getGuildApplications, featureStore: rootFeatureStore, discordMode = 'gateway', getWorkerStatus, refreshData, workerStatusTimeoutMs = 2000, refreshDataTimeoutMs = 2000, protectedLogStore, antiAltStore }) {
   const logArchive = protectedLogStore ?? null;
   const getLogArchive = async () => logArchive ?? createProtectedLogStore();
+  const getAntiAltStore = async () => antiAltStore ?? createAntiAltStore();
+  const antiAltPanel = async () => createAntiAltSystem({ client, store: await getAntiAltStore(), featureStore: rootFeatureStore, cfg: { guildId: PRIMARY_GUILD_ID } });
   if (!['gateway', 'rest'].includes(discordMode)) throw new Error('Nieznany tryb połączenia panelu z Discordem.');
   const creatingLevelChannel = new Set();
   // The panel's REST access and the worker's Gateway connection are independent.
@@ -265,7 +269,7 @@ export function startPanelServer({ client, getApplications: rootGetApplications,
           const actor = { id: current.value.user.id, name: current.value.user.username };
           res.once('finish', () => {
             if (res.statusCode < 200 || res.statusCode >= 300) return;
-            const entry = { id: crypto.randomUUID(), at: new Date().toISOString(), guildId: GUILD_ID, actor, route, action: ({ '/api/logs': 'Zmieniono logi', '/api/logs/protection': 'Zmieniono ochronę logów', '/api/welcome': 'Zmieniono powitania', '/api/farewell': 'Zmieniono pożegnania', '/api/levels': 'Zmieniono poziomy', '/api/levels/channel': 'Utworzono lub wybrano kanał poziomów', '/api/community': 'Zmieniono zabawy lub pomysły', '/api/economy/settings': 'Zmieniono ekonomię', '/api/tickets/panels': 'Zmieniono panel ticketów', '/api/moderation': 'Zmieniono moderację', '/api/automod': 'Zmieniono Auto Mod', '/api/verification': 'Zmieniono weryfikację', '/api/auto-channels': 'Zmieniono auto kanały', '/api/voice-support': 'Zmieniono wsparcie głosowe', '/api/translator': 'Zmieniono tłumacza' })[route] || 'Zmieniono ustawienia panelu' };
+            const entry = { id: crypto.randomUUID(), at: new Date().toISOString(), guildId: GUILD_ID, actor, route, action: ({ '/api/logs': 'Zmieniono logi', '/api/logs/protection': 'Zmieniono ochronę logów', '/api/welcome': 'Zmieniono powitania', '/api/farewell': 'Zmieniono pożegnania', '/api/levels': 'Zmieniono poziomy', '/api/levels/channel': 'Utworzono lub wybrano kanał poziomów', '/api/community': 'Zmieniono zabawy lub pomysły', '/api/economy/settings': 'Zmieniono ekonomię', '/api/tickets/panels': 'Zmieniono panel ticketów', '/api/moderation': 'Zmieniono moderację', '/api/automod': 'Zmieniono Auto Mod', '/api/verification': 'Zmieniono weryfikację', '/api/auto-channels': 'Zmieniono auto kanały', '/api/voice-support': 'Zmieniono wsparcie głosowe', '/api/translator': 'Zmieniono tłumacza', '/api/anti-alt': 'Zmieniono ochronę anty-multikonto' })[route] || 'Zmieniono ustawienia panelu' };
             featureStore.update(state => { state.panelActivity = [...(state.panelActivity ?? []), entry].slice(-1000); }).catch(error => console.error('Nie udało się zapisać aktywności panelu:', error.message));
           });
         }
@@ -568,6 +572,19 @@ export function startPanelServer({ client, getApplications: rootGetApplications,
             channels: channelList,
             counts: { servers: (current.value.manageableGuilds ?? []).filter(item => (current.value.botGuildIds ?? []).includes(item.id)).length || 1, channels: channelList.length, ready: channelList.filter(channel => channel.canSend).length, needsAttention: channelList.filter(channel => !channel.accessible).length },
           });
+        }
+        if (route === '/api/anti-alt') {
+          if (!current?.value.user) return json(res, 401, { error: 'Zaloguj się przez Discord.' });
+          if (!current.value.canManage) return json(res, 403, { error: 'Potrzebujesz uprawnienia Administrator lub Zarządzanie serwerem.' });
+          if (!isDiscordAvailable()) return json(res, 503, { error: 'Bot nie jest połączony z Discordem.' });
+          const guild = client.guilds.cache.get(GUILD_ID);
+          if (!guild) return json(res, 503, { error: 'Bot nie ma dostępu do skonfigurowanego serwera.' });
+          const system = await antiAltPanel();
+          if (req.method === 'GET') return json(res, 200, await system.panelSnapshot(guild));
+          if (req.headers.origin !== new URL(baseUrl).origin) return json(res, 403, { error: 'Nieprawidłowe źródło żądania.' });
+          const body = await readJson(req);
+          const settings = await system.savePanelSettings(guild, await validateAntiAltPanelBody(body));
+          return json(res, 200, { ...(await system.panelSnapshot(guild)), settings });
         }
         if (route === '/api/moderation/settings') {
           if (!current?.value.user) return json(res, 401, { error: 'Zaloguj się przez Discord.' });

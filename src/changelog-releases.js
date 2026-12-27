@@ -1,6 +1,20 @@
 /** Jedno źródło wpisów o zmianach bota i strony. Daty pochodzą z historii gita. */
 export const changelogReleases = [
   {
+    id: '2026.12.27-anty-multikonto',
+    version: '2026.12.27-anty-multikonto',
+    date: '2026-12-27',
+    zmienione: [
+      'Kary ban, timeout, mute i kick są zapisywane razem z danymi konta, żeby bot mógł wykrywać powroty po karze.',
+    ],
+    dodane: [
+      'Ochrona anty-multikonto pilnuje zasady: zakładanie multikont do omijania kar kończy się permanentnym banem.',
+      'Role Właściciel i WS_Właściciel, właściciel serwera Discord, administratorzy, boty i whitelist nie są sprawdzane, liczone ani karane.',
+      'Komenda /anty-multikonto oraz panel WWW pokazują konfigurację, wyjątki i ostatnie wykrycia. Średnie podejrzenie domyślnie wysyła alert z przyciskami zamiast od razu banować.',
+    ],
+    usuniete: [],
+  },
+  {
     id: '2026.12.26-weryfikacja-widocznosc',
     version: '2026.12.26-weryfikacja-widocznosc',
     date: '2026-12-26',

@@ -8,6 +8,7 @@ import { ApplicationStore } from './store.js';
 import { FeatureStore } from './feature-store.js';
 import { closeDatabase } from './database.js';
 import { createProtectedLogStore } from './protected-log-store.js';
+import { createAntiAltStore } from './anti-alt-store.js';
 import { sanitizeDiagnostic } from './status-reporter.js';
 import path from 'node:path';
 
@@ -17,6 +18,7 @@ const applications = new ApplicationStore(path.join(dataDirectory, 'applications
 const featureStore = new FeatureStore(path.join(dataDirectory, 'features.json'));
 await Promise.all([applications.init(), featureStore.init()]);
 const protectedLogStore = await createProtectedLogStore({ dataDirectory });
+const antiAltStore = await createAntiAltStore({ dataDirectory });
 const applicationStores = createGuildApplicationStores({ primaryStore: applications, primaryGuildId: cfg.guildId, dataDirectory });
 
 // Panel WWW korzysta z Discord REST, ale nie otwiera drugiego połączenia Gateway.
@@ -28,6 +30,7 @@ const server = startPanelServer({
   getGuildApplications: async id => { const store = await applicationStores.get(id); await store.refresh(); return store.list(); },
   refreshData: () => Promise.all([applications.refresh(), featureStore.refresh()]),
   protectedLogStore,
+  antiAltStore,
 });
 let shutdownPromise;
 

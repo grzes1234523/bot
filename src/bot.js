@@ -27,6 +27,8 @@ import { createProtectedLogStore } from './protected-log-store.js';
 import { createProtectedLogSystem } from './protected-logs.js';
 import { isVerificationButton } from './verification.js';
 import { handleRolePermissionCommand, isRolePermissionCommand, syncClientRolePermissions, syncGuildRolePermissions } from './role-permissions.js';
+import { createAntiAltStore } from './anti-alt-store.js';
+import { createAntiAltSystem, isAntiAltButton, isAntiAltCommand } from './anti-alt.js';
 const cfg = readConfig();
 const dataDirectory = process.env.STREFA_BOT_DATA_DIR?.trim() || path.join(process.cwd(), 'data');
 const store = new ApplicationStore(path.join(dataDirectory, 'applications.json'));
@@ -34,6 +36,7 @@ await store.init();
 const featureStore = new FeatureStore(path.join(dataDirectory, 'features.json'));
 await featureStore.init();
 const protectedLogStore = await createProtectedLogStore({ dataDirectory });
+const antiAltStore = await createAntiAltStore({ dataDirectory });
 const applicationStores = createGuildApplicationStores({ primaryStore: store, primaryGuildId: cfg.guildId, dataDirectory });
 const client = new Client({ intents: [
   GatewayIntentBits.Guilds,
@@ -43,6 +46,7 @@ const client = new Client({ intents: [
   GatewayIntentBits.GuildMessages,
   GatewayIntentBits.GuildMessageReactions,
   GatewayIntentBits.GuildModeration,
+  GatewayIntentBits.GuildInvites,
   GatewayIntentBits.MessageContent,
 ], partials: [Partials.Message, Partials.Channel, Partials.Reaction] });
 const statusReporter = new BotStatusReporter({
@@ -57,11 +61,12 @@ const proSystem = createProSystem({ client, featureStore, cfg });
 const serverBuilder = createServerBuilderSystem({ client });
 const translatorSystem = createTranslatorSystem({ client, featureStore, cfg, reportFailure });
 const protectedLogs = createProtectedLogSystem({ client, featureStore, store: protectedLogStore, cfg });
+const antiAltSystem = createAntiAltSystem({ client, store: antiAltStore, featureStore, cfg, reportFailure });
 const levelSystem = runtimes.levels;
 const welcomeSystem = runtimes.welcome;
 const farewellSystem = runtimes.farewell;
 const communitySystem = runtimes.community;
-const panelServer = startPanelServer({ client, getApplications: () => store.list(), getGuildApplications: async id => { const apps = await applicationStores.get(id); await apps.refresh(); return apps.list(); }, featureStore, protectedLogStore });
+const panelServer = startPanelServer({ client, getApplications: () => store.list(), getGuildApplications: async id => { const apps = await applicationStores.get(id); await apps.refresh(); return apps.list(); }, featureStore, protectedLogStore, antiAltStore });
 const shutdownTimers = new Set();
 let shutdownPromise;
 
@@ -138,6 +143,7 @@ client.once(Events.ClientReady, async ready => {
   await levelSystem.tick();
   await proSystem.maintenance().catch(error => reportFailure('Nie udało się wznowić automatyzacji ticketów i publikacji', error));
   await communitySystem.tick().catch(error => reportFailure('Nie udało się wznowić gier', error));
+  await antiAltSystem.ready().catch(error => reportFailure('Nie udało się wczytać zaproszeń anty-multikonto', error));
   const maintenanceTimer = setInterval(() => Promise.all([proSystem.maintenance(), communitySystem.tick()]).catch(error => reportFailure('Automatyzacja ticketów lub gier nie powiodła się', error)), 60_000);
   shutdownTimers.add(maintenanceTimer);
   maintenanceTimer.unref?.();
@@ -215,6 +221,16 @@ client.on(Events.InteractionCreate, async interaction => {
     catch (error) { reportFailure('Błąd tłumacza', error); await replyFailure(interaction, error); }
     return;
   }
+  if (interaction.isChatInputCommand() && isAntiAltCommand(interaction.commandName)) {
+    try { await antiAltSystem.command(interaction); }
+    catch (error) { reportFailure('Błąd komendy anty-multikonto', error); await replyFailure(interaction, error); }
+    return;
+  }
+  if (interaction.isButton() && isAntiAltButton(interaction.customId)) {
+    try { await antiAltSystem.button(interaction); }
+    catch (error) { reportFailure('Błąd przycisku anty-multikonto', error); await replyFailure(interaction, error); }
+    return;
+  }
   if (interaction.isChatInputCommand() && interaction.commandName === 'aktualizacja') {
     try { await handleChangelogCommand(interaction, featureStore, { log: message => console.error(message), primaryGuildId: cfg.guildId, staffRoleId: cfg.staffRoleId, channelId: process.env.CHANGELOG_CHANNEL_ID }); }
     catch (error) { reportFailure('Błąd zapisu aktualizacji', error); if (!interaction.replied && !interaction.deferred) await interaction.reply({...failurePayload(interaction, error),flags:MessageFlags.Ephemeral}).catch(()=>{}); }
@@ -243,6 +259,9 @@ client.on(Events.InteractionCreate, async interaction => {
     if (isFeature) return await featureHandlers.command(interaction);
     if (isFeatureButton) {
       await featureHandlers.button(interaction);
+      if (isVerificationButton(interaction.customId) && interaction.member) {
+        await antiAltSystem.memberVerified(interaction.member).catch(error => reportFailure('Błąd anty-multikonto po weryfikacji', error));
+      }
       if (interaction.isRepliable?.() && !interaction.replied && !interaction.deferred) {
         console.warn(`unhandled_button guildId=${interaction.guildId ?? ''} customId=${interaction.customId} userId=${interaction.user?.id ?? ''}`);
         await interaction.reply({ content: 'Ten przycisk nie jest już obsługiwany. Poproś administrację o ponowne opublikowanie panelu.', flags: MessageFlags.Ephemeral }).catch(() => {});
@@ -284,6 +303,7 @@ client.on(Events.VoiceStateUpdate, (oldState, newState) => translatorSystem.voic
 client.on(Events.MessageCreate, message => levelSystem.message(message).catch(error => reportFailure('Błąd XP za wiadomość', error)));
 client.on(Events.MessageCreate, message => translatorSystem.message(message).catch(error => reportFailure('Błąd tłumacza kanału', error)));
 client.on(Events.MessageReactionAdd, (reaction, user) => translatorSystem.reaction(reaction, user).catch(error => reportFailure('Błąd tłumaczenia z reakcji', error)));
+client.on(Events.GuildMemberAdd, member => antiAltSystem.memberJoined(member).catch(error => reportFailure('Błąd ochrony anty-multikonto', error)));
 client.on(Events.GuildMemberAdd, member => welcomeSystem.memberJoined(member).catch(error => reportFailure('Nie udało się wysłać powitania', error)));
 client.on(Events.GuildMemberRemove, member => farewellSystem.memberLeft(member).catch(error => reportFailure('Nie udało się wysłać pożegnania', error)));
 client.on(Events.GuildMemberAdd, member => featureHandlers.memberChanged(member, true).catch(error => reportFailure('Błąd logu dołączenia', error)));
@@ -291,6 +311,12 @@ client.on(Events.GuildMemberAdd, member => featureHandlers.memberJoinedVerificat
 client.on(Events.GuildMemberRemove, member => featureHandlers.memberChanged(member, false).catch(error => reportFailure('Błąd logu odejścia', error)));
 client.on(Events.GuildMemberAdd, member => { if (member.guild) featureHandlers.queueStatisticsRefresh(member.guild); });
 client.on(Events.GuildMemberRemove, member => { if (member.guild) featureHandlers.queueStatisticsRefresh(member.guild); });
+client.on(Events.GuildMemberRemove, member => antiAltSystem.guildMemberRemove(member).catch(error => reportFailure('Błąd zapisu kicka anty-multikonto', error)));
+client.on(Events.GuildMemberUpdate, (oldMember, newMember) => antiAltSystem.guildMemberUpdate(oldMember, newMember).catch(error => reportFailure('Błąd zapisu timeoutu anty-multikonto', error)));
+client.on(Events.GuildBanAdd, ban => antiAltSystem.guildBanAdd(ban).catch(error => reportFailure('Błąd zapisu bana anty-multikonto', error)));
+client.on(Events.GuildBanRemove, ban => antiAltSystem.guildBanRemove(ban).catch(error => reportFailure('Błąd zdjęcia bana anty-multikonto', error)));
+client.on(Events.InviteCreate, invite => antiAltSystem.inviteChanged(invite).catch(error => reportFailure('Błąd cache zaproszeń', error)));
+client.on(Events.InviteDelete, invite => antiAltSystem.inviteChanged(invite).catch(error => reportFailure('Błąd cache zaproszeń', error)));
 client.on(Events.PresenceUpdate, (_previous, presence) => {
   const guild = presence?.guild ?? client.guilds.cache.get(presence?.guildId);
   if (guild) featureHandlers.queueStatisticsRefresh(guild);
