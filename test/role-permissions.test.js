@@ -494,3 +494,106 @@ test('błąd nadpisań kanału weryfikacji nie przerywa synchronizacji ról', as
   assert.equal(result.verification.skipped, 1);
   assert.match(logs.join('\n'), /Kanał weryfikacji/);
 });
+
+test('rola weryfikacji 👤｜Gość dostaje uprawnienia członka, inne ozdobne zostają puste', async () => {
+  const guest = makeRole({
+    id: '1520823731558289729',
+    name: '👤｜Gość',
+    color: 0x95a5a6,
+    hoist: true,
+    permissions: 0n,
+  });
+  const minecraft = makeRole({ id: 'mc', name: 'Minecraft', permissions: BigInt(P.SendMessages), hoist: true });
+  const custom = makeRole({ id: 'event', name: 'Własna Ranga Eventowa', permissions: BigInt(P.SendMessages) });
+  const guild = makeGuild({ roles: [guest, minecraft, custom] });
+  const memberBits = targetPermissionsForTier('member');
+
+  const result = await syncGuildRolePermissions(guild, {
+    log: () => {},
+    verification: { roleId: guest.id },
+  });
+
+  assert.equal(permissionBits(guest.permissions), memberBits);
+  assert.equal(hasFlag(guest.permissions, P.ViewChannel), true);
+  assert.equal(hasFlag(guest.permissions, P.SendMessages), true);
+  assert.equal(hasFlag(guest.permissions, P.ReadMessageHistory), true);
+  assert.equal(hasFlag(guest.permissions, P.Connect), true);
+  assert.equal(hasFlag(guest.permissions, P.Speak), true);
+  assert.equal(guest.name, '👤｜Gość');
+  assert.equal(guest.color, 0x95a5a6);
+  assert.equal(guest.hoist, true);
+  assert.equal(guest.edits.every(edit => edit.name == null && edit.color == null && edit.hoist == null && edit.unicodeEmoji == null), true);
+
+  assert.equal(permissionBits(minecraft.permissions), 0n);
+  assert.equal(minecraft.hoist, false);
+  assert.equal(custom.edits.length, 0);
+  assert.equal(permissionBits(custom.permissions), BigInt(P.SendMessages));
+  assert.ok(result.details.some(item => item.id === guest.id && item.tier === 'member'));
+});
+
+test('nieznana rola wskazana jako weryfikacja dostaje uprawnienia członka', async () => {
+  const custom = makeRole({ id: 'custom-verify', name: 'Wejście Klubu', permissions: 0n, color: 0x3498db });
+  const other = makeRole({ id: 'other-custom', name: 'Ekipa Eventowa', permissions: BigInt(P.SendMessages) });
+  const guild = makeGuild({ roles: [custom, other] });
+
+  await syncGuildRolePermissions(guild, {
+    log: () => {},
+    featureStore: { snapshot: () => ({ verification: { roleId: custom.id } }) },
+    primaryGuildId: guild.id,
+  });
+
+  assert.equal(permissionBits(custom.permissions), targetPermissionsForTier('member'));
+  assert.equal(hasFlag(custom.permissions, P.ViewChannel), true);
+  assert.equal(custom.name, 'Wejście Klubu');
+  assert.equal(custom.color, 0x3498db);
+  assert.equal(other.edits.length, 0);
+});
+
+test('podgląd roli weryfikacji pokazuje uprawnienia członka bez zmiany wyglądu', async () => {
+  const guest = makeRole({ id: 'guest', name: '👤｜Gość', color: 0x111111, hoist: true, permissions: 0n });
+  const minecraft = makeRole({ id: 'mc', name: 'Minecraft', permissions: BigInt(P.ViewChannel) });
+  const guild = makeGuild({ roles: [guest, minecraft] });
+
+  const preview = await previewGuildRolePermissions(guild, { verification: { roleId: guest.id } });
+  const guestPreview = preview.details.find(item => item.id === guest.id);
+  const decorativePreview = preview.details.find(item => item.id === minecraft.id);
+
+  assert.equal(guest.edits.length, 0);
+  assert.equal(guestPreview?.tier, 'member');
+  assert.equal(guestPreview?.status, 'updated');
+  assert.match(guestPreview?.permissions ?? '', /ViewChannel/);
+  assert.equal(decorativePreview?.tier, 'decorative');
+  assert.equal(guest.name, '👤｜Gość');
+  assert.equal(guest.color, 0x111111);
+  assert.equal(guest.hoist, true);
+});
+
+test('rola weryfikacji wyższa niż członek nie jest obniżana', async () => {
+  const admin = makeRole({ id: 'admin-verify', name: 'Admin', permissions: 0n });
+  const guild = makeGuild({ roles: [admin] });
+  await syncGuildRolePermissions(guild, {
+    log: () => {},
+    verification: { roleId: admin.id },
+  });
+  assert.equal(admin.name, '🛡️・Admin');
+  assert.equal(hasFlag(admin.permissions, P.ManageChannels), true);
+  assert.equal(hasFlag(admin.permissions, P.ViewChannel), true);
+  assert.notEqual(permissionBits(admin.permissions), targetPermissionsForTier('member'));
+});
+
+test('rola weryfikacji powyżej bota zostaje pominięta', async () => {
+  const guest = makeRole({
+    id: 'guest-high',
+    name: '👤｜Gość',
+    editable: false,
+    permissions: 0n,
+  });
+  const guild = makeGuild({ roles: [guest] });
+  const result = await syncGuildRolePermissions(guild, {
+    log: () => {},
+    verification: { roleId: guest.id },
+  });
+  assert.equal(guest.edits.length, 0);
+  assert.equal(permissionBits(guest.permissions), 0n);
+  assert.ok(result.details.some(item => item.id === guest.id && item.reason === 'rola powyżej bota'));
+});

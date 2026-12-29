@@ -29,7 +29,7 @@ import {
   statisticsSettingsChanged,
 } from './statistics-channels.js';
 import { botInvite, hasAdminAccess, hasPrivilegedRole, isGuildOwner, privilegedRoles, withAdministratorInvite } from './guild-store.js';
-import { ensureVerificationChannelVisibility, ticketAccessRoles } from './role-permissions.js';
+import { ensureVerificationChannelVisibility, syncGuildRolePermissions, ticketAccessRoles } from './role-permissions.js';
 import { everyoneRoleId, memberOverwrite, roleOverwrite } from './permission-overwrites.js';
 import { VERIFY_CUSTOM_ID, assignUnverifiedOnJoin, botCanAssignRole, handleVerificationButton, isVerificationButton, verificationLog } from './verification.js';
 const command = name => new SlashCommandBuilder().setName(name);
@@ -809,8 +809,15 @@ export function createFeatureHandlers({
         components: [button], allowedMentions: { roles: [] },
       });
       await featureStore.update(state => { state.verification = { ...state.verification, roleId: role.id, channelId: interaction.channelId, messageId: message.id, title: verifySettings.title || '✅ Weryfikacja', description: verifySettings.description || `Kliknij przycisk, aby otrzymać rolę <@&${role.id}>.`, buttonLabel }; });
+      const publishedVerification = { ...featureStore.snapshot().verification, channelId: interaction.channelId, roleId: role.id };
+      await syncGuildRolePermissions(interaction.guild, {
+        featureStore,
+        primaryGuildId: cfg.primaryGuildId,
+        verification: publishedVerification,
+        reason: 'Uprawnienia roli weryfikacji po publikacji panelu StrefaBot',
+      }).catch(error => verificationLog('warn', 'role_permissions_failed', { guildId: interaction.guildId, roleId: role.id, error: error.message }));
       await ensureVerificationChannelVisibility(interaction.guild, {
-        settings: { ...featureStore.snapshot().verification, channelId: interaction.channelId },
+        settings: publishedVerification,
         extraChannels: [interaction.channel],
         reason: 'Panel weryfikacji StrefaBot',
       }).catch(error => verificationLog('warn', 'channel_visibility_failed', { guildId: interaction.guildId, channelId: interaction.channelId, error: error.message }));

@@ -21,7 +21,7 @@ import { createAntiAltSystem, validateAntiAltPanelBody } from './anti-alt.js';
 import { readServerStatistics } from './server-statistics.js';
 import { guildStore, botInvite, memberHasAdminAccess } from './guild-store.js';
 import { VERIFY_CUSTOM_ID } from './verification.js';
-import { ensureVerificationChannelVisibility } from './role-permissions.js';
+import { ensureVerificationChannelVisibility, syncGuildRolePermissions } from './role-permissions.js';
 import { millionaireSummary } from './millionaires.js';
 import { fetchUserGuilds, fetchBotGuildIds, chooseHomeGuild, manageableGuilds as selectManageableGuilds } from './guild-discovery.js';
 import { loadReleases } from './changelog-releases.js';
@@ -666,8 +666,15 @@ export function startPanelServer({ client, getApplications: rootGetApplications,
             if (oldMessage) await oldMessage.delete().catch(() => {});
           }
           await featureStore.update(data => { data.verification = { ...data.verification, roleId: role.id, channelId: channel.id, messageId: message.id, title, description, buttonLabel }; });
+          const publishedVerification = { ...featureStore.snapshot().verification, channelId: channel.id, roleId: role.id };
+          await syncGuildRolePermissions(guild, {
+            featureStore,
+            primaryGuildId: PRIMARY_GUILD_ID,
+            verification: publishedVerification,
+            reason: 'Uprawnienia roli weryfikacji po publikacji panelu StrefaBot',
+          }).catch(error => console.warn(`verification role_permissions_failed guildId=${guild.id} roleId=${role.id} error=${error.message}`));
           await ensureVerificationChannelVisibility(guild, {
-            settings: { ...featureStore.snapshot().verification, channelId: channel.id },
+            settings: publishedVerification,
             extraChannels: [channel],
             reason: 'Panel weryfikacji StrefaBot',
           }).catch(error => console.warn(`verification channel_visibility_failed guildId=${guild.id} channelId=${channel.id} error=${error.message}`));

@@ -234,6 +234,23 @@ function permissionTier(classified) {
   return classified.tier;
 }
 
+const MEMBER_OR_ABOVE_TIERS = new Set([
+  'owner', 'coowner', 'admin', 'moderator', 'helper', 'vip', 'booster', 'sponsor', 'friend', 'member',
+]);
+
+function resolveVerificationSettings({ verification, featureStore, guildId, primaryGuildId } = {}) {
+  return verification ?? verificationSettingsForGuild(featureStore, guildId, primaryGuildId);
+}
+
+function classifiedForSync(role, guild, verificationRoleId) {
+  const classified = classifyRole(role, guild);
+  if (verificationRoleId == null || role?.id == null) return classified;
+  if (String(role.id) !== String(verificationRoleId)) return classified;
+  if (classified.tier === 'managed' || classified.tier === 'everyone') return classified;
+  if (MEMBER_OR_ABOVE_TIERS.has(classified.tier)) return classified;
+  return { ...classified, tier: 'member', verificationRole: true };
+}
+
 function guildHasRoleIcons(guild) {
   const features = guild?.features;
   if (Array.isArray(features)) return features.includes('ROLE_ICONS');
@@ -273,6 +290,7 @@ function currentUnicodeEmoji(role) {
 function buildEditPayload(role, classified, guild, targetBits) {
   const payload = {};
   if (permissionBits(role.permissions) !== targetBits) payload.permissions = targetBits;
+  if (classified.verificationRole) return payload;
   if (classified.tier === 'everyone' || classified.tier === 'decorative') {
     if (classified.tier === 'decorative' && role.hoist) payload.hoist = false;
     return payload;
@@ -502,9 +520,17 @@ export async function syncGuildRolePermissions(guild, {
     return result;
   }
 
+  const settings = resolveVerificationSettings({
+    verification,
+    featureStore,
+    guildId: guild.id,
+    primaryGuildId,
+  });
+  const verificationRoleId = settings?.roleId ?? null;
+
   const roles = iterateRoles(await loadRoles(guild));
   for (const role of roles) {
-    const classified = classifyRole(role, guild);
+    const classified = classifiedForSync(role, guild, verificationRoleId);
     const label = role?.name || role?.id || 'rola';
     if (classified.tier === 'managed') {
       result.skipped += 1;
@@ -568,7 +594,6 @@ export async function syncGuildRolePermissions(guild, {
     }
   }
 
-  const settings = verification ?? verificationSettingsForGuild(featureStore, guild.id, primaryGuildId);
   result.verification = await ensureVerificationChannelVisibility(guild, {
     settings,
     log,
@@ -640,11 +665,22 @@ export function buildRolePermissionEmbed(guild, result) {
     .setFooter({ text: 'Role zarządzane i nieznane zostają bez zmian. Nic nie jest usuwane.' });
 }
 
-export async function previewGuildRolePermissions(guild) {
+export async function previewGuildRolePermissions(guild, {
+  featureStore,
+  primaryGuildId,
+  verification,
+} = {}) {
   const result = { updated: 0, unchanged: 0, skipped: 0, details: [] };
+  const settings = resolveVerificationSettings({
+    verification,
+    featureStore,
+    guildId: guild?.id,
+    primaryGuildId,
+  });
+  const verificationRoleId = settings?.roleId ?? null;
   const roles = iterateRoles(await loadRoles(guild));
   for (const role of roles) {
-    const classified = classifyRole(role, guild);
+    const classified = classifiedForSync(role, guild, verificationRoleId);
     const label = role?.name || role?.id || 'rola';
     if (classified.tier === 'managed') {
       result.skipped += 1;
@@ -658,14 +694,16 @@ export async function previewGuildRolePermissions(guild) {
     }
     const currentBits = permissionBits(role.permissions);
     const wanted = targetPermissionsForTier(permissionTier(classified), currentBits);
-    const style = classified.tier === 'everyone' || classified.tier === 'decorative' ? TIER_STYLE[classified.tier] : aestheticFor(classified);
+    const style = classified.verificationRole
+      ? null
+      : (classified.tier === 'everyone' || classified.tier === 'decorative' ? TIER_STYLE[classified.tier] : aestheticFor(classified));
     const needsPermission = wanted != null && currentBits !== wanted;
-    const needsLook = POLISH_TIERS.has(classified.tier) && style && (
+    const needsLook = !classified.verificationRole && POLISH_TIERS.has(classified.tier) && style && (
       (style.name && role.name !== style.name)
       || (style.color != null && Number(role.color ?? 0) !== style.color)
       || (typeof style.hoist === 'boolean' && Boolean(role.hoist) !== style.hoist)
     );
-    const needsDecorativeHoist = classified.tier === 'decorative' && role.hoist;
+    const needsDecorativeHoist = !classified.verificationRole && classified.tier === 'decorative' && role.hoist;
     if (needsPermission || needsLook || needsDecorativeHoist) {
       result.updated += 1;
       result.details.push({
@@ -719,7 +757,7 @@ export async function handleRolePermissionCommand(interaction, { featureStore, p
     });
     return interaction.editReply({ embeds: [buildRolePermissionEmbed(interaction.guild, result)], allowedMentions: { parse: [] } });
   }
-  const preview = await previewGuildRolePermissions(interaction.guild);
+  const preview = await previewGuildRolePermissions(interaction.guild, { featureStore, primaryGuildId });
   return reply({ embeds: [buildRolePermissionEmbed(interaction.guild, preview)] });
 }
 
